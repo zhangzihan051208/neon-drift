@@ -8,7 +8,7 @@
 | `Combat/` | 战斗通用：生命 Health、子弹 Projectile、武器表 Weapons、像素特效 PixelFx、光效 Effects、**打击手感 HitFeel**、受击形变 HitPunch、战斗痕迹 Debris |
 | `Enemies/` | 敌人基类 Enemy 和各种敌人 |
 | `Player/` | 零：PlayerController（按职责拆成几个文件，见下）、外观 ZeroVisual、增益 Buffs、骇入 Hacker、协议 Protocols |
-| `UI/` | 开机加载画面 LoadingScreen、菜单 Menus、HUD |
+| `UI/` | 开机加载画面 LoadingScreen、菜单 Menus（含操作说明页）、战斗界面 GreyboxHUD；共用画法（切角面板、键帽、分段条）在 UiKit |
 | `World/` | 房间、地图、道具、掉落、场景物件 |
 
 ## PlayerController 的拆分（partial class）
@@ -18,6 +18,7 @@
 | `PlayerController.cs` | 字段、生成、输入、移动、闪移、朝向、完美闪避 |
 | `.Shooting.cs` | 开火、各武器开火附带效果、换弹、没子弹 / 没电 |
 | `.Melee.cs` | 近战判定和伤害、刀光、挥砍时武器大小和颜色、近战奖励 |
+| `.Skills.cs` | 武器技能（C 放手上那把的）、跳跃：每把武器的技能效果、冷却、突进；技能表在 `Combat/WeaponSkills.cs` |
 | `.HeldWeapon.cs` | 手上那把武器的显示、枪口位置 |
 | `.Inventory.cs` | 武器槽、切枪、捡 / 丢武器、负重 |
 | `.Stats.cs` | 暴击、增益、受伤减免、护甲 |

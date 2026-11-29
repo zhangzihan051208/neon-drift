@@ -58,7 +58,7 @@ namespace NeonDrift
                         Telegraph(false); SetWarn(0f, 0f);
                         Vector2 at = Pos + Vector2.up * 0.1f;
                         Color col = Allied ? AllyRing : Sprites.Hex("ff7a4a");
-                        PixelFx.Play(PixelFx.Smash(Mathf.RoundToInt(slamRadius * Sprites.PPU)), at, 0f, col, 22f, -29950);
+                        PixelFx.PlayShockwave(at, Mathf.RoundToInt(slamRadius * Sprites.PPU), col, 22f);
                         Effects.Flash(at, col, 4f, 1.6f, 0.1f);
                         Effects.Splash(at, 12, 4.5f);
                         CameraRig.Shake(0.15f);

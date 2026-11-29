@@ -27,14 +27,16 @@ namespace NeonDrift
             if (gunSr == null) return;
             if (fallbackGun == null) fallbackGun = gunSr.sprite;
             if (meleeVisT > 0f) meleeVisT -= Time.deltaTime;
-            bool meleeing = (meleeVisT > 0f || (visual != null && visual.Slashing)) && meleeVisW != null;   // 挥砍动作播完之前一直拿着近战武器
+            bool swinging = (meleeVisT > 0f || (visual != null && visual.Slashing)) && meleeVisW != null;   // 挥砍动作播完之前一直拿着近战武器
+            bool meleeing = swinging || (handMelee && MeleeWeapon != null);                                  // 挥完了刀也留在手上，直到开枪 / 换枪
+            if (meleeing && !swinging) meleeVisW = MeleeWeapon;
             var w = meleeing ? meleeVisW : Weapon;
             var art = WeaponArt.GetSprite(w);
             bool show = art != null && !IsDashing && !IsDead
                      && (meleeing || visual == null || visual.LayerVisible)
                      && !(w != null && w.thrown && Ammo(w) <= 0);
             if (art == null && (visual == null || !visual.Ready)) { gunSr.sprite = fallbackGun; return; }   // 没有动作图也没有武器图：老的灰色方块
-            if (!show) { gun.localScale = Vector3.zero; return; }
+            if (!show || (visual != null && visual.HideHeld)) { gun.localScale = Vector3.zero; return; }
             gunSr.sprite = art;
             gunSr.color = Color.white;
             float k = WeaponArt.PPU / 56f;                               // 和人物同一像素密度

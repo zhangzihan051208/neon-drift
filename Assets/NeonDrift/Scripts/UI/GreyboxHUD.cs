@@ -1,23 +1,31 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace NeonDrift
 {
-    /// <summary>灰盒阶段的简易界面（IMGUI）。正式界面之后用 UI Toolkit 重做。</summary>
+    /// <summary>
+    /// 战斗界面（IMGUI，画法在 UiKit）。布局：
+    ///   左上  状态面板：生命格、护甲格、电量、闪移、RAM、信用点
+    ///   右上  房间面板：区域、第几间、波次 / 剩几个；下面一排已拿到的增益
+    ///   左下  武器栏：两个枪位 + 近战位；手上那把描洋红边，技能条上标出技能键；最下面一道负重
+    ///   右下  常用按键提示（最近摸手柄就显示手柄键）
+    ///   世界里  拾取物 / 能互动的东西的名字、换弹条、骇入选框、飘字；中下方的提示消息；转场黑幕
+    /// </summary>
     public class GreyboxHUD : MonoBehaviour
     {
         static string msg = "";
+        static float msgT;
         /// <summary>全屏黑幕（爬梯子转场用），0–1。</summary>
         public static float Fade;
 
         // 飘字（暴击、+1 子弹）：在世界坐标上往上飘、淡出
         class Pop { public Vector2 pos; public string text; public Color col; public float t; }
-        static readonly System.Collections.Generic.List<Pop> pops = new System.Collections.Generic.List<Pop>();
+        static readonly List<Pop> pops = new List<Pop>();
         public static void Popup(Vector2 world, string text, Color col)
         {
             if (pops.Count > 30) pops.RemoveAt(0);
             pops.Add(new Pop { pos = world + new Vector2(Random.Range(-0.2f, 0.2f), 0f), text = text, col = col });
         }
-        static float msgT;
 
         public static void Message(string text, float seconds)
         {
@@ -25,169 +33,243 @@ namespace NeonDrift
             msgT = seconds;
         }
 
-        GUIStyle label, big, small;
-        Texture2D white;
+        static readonly Color Armor = new Color(0.86f, 0.80f, 0.62f), Reload = new Color(0.85f, 0.63f, 0.25f);
 
         void Update()
         {
+            UiKit.TrackDevice();
             if (msgT > 0f) msgT -= Time.unscaledDeltaTime;
             for (int i = pops.Count - 1; i >= 0; i--) { pops[i].t += Time.unscaledDeltaTime; if (pops[i].t > 0.8f) pops.RemoveAt(i); }
         }
 
         void OnGUI()
         {
-            float s = Screen.height / 540f;
-            if (white == null) white = Texture2D.whiteTexture;
-            label ??= new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold };
-            big ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold, wordWrap = true };
-            small ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.UpperCenter };
-            label.fontSize = Mathf.RoundToInt(12 * s);
-            big.fontSize = Mathf.RoundToInt(16 * s);
-            small.fontSize = Mathf.RoundToInt(10 * s);
-
             var root = GameRoot.I;
             var p = root != null ? root.Player : null;
-            if (p == null) return;
-            if (Menus.OnTitle) return;                                       // 开始页面上不画 HUD
+            if (p == null || Menus.OnTitle) return;                                     // 开始页面上不画 HUD
+            float s = UiKit.S;
+            var cam = Camera.main;
 
-            // 生命（格子）
-            float x = 14 * s, y = 12 * s;
-            for (int i = 0; i < Mathf.CeilToInt(p.Hp.max); i++)
-            {
-                // 有了护甲和抗性，生命会出现小数：最后一格按剩余比例画一部分
-                var cell = new Rect(x + i * 16 * s, y, 13 * s, 13 * s);
-                Fill(cell, new Color(0.25f, 0.08f, 0.1f));
-                float f = Mathf.Clamp01(p.Hp.hp - i);
-                if (f > 0f) Fill(new Rect(cell.x, cell.y + cell.height * (1f - f), cell.width, cell.height * f), new Color(0.89f, 0.23f, 0.27f));
-            }
-            // 护甲（生命右边的灰金色格子）：满的格子实心，正在恢复的那一格从下往上填
-            float ax = x + Mathf.CeilToInt(p.Hp.max) * 16 * s + 8 * s;
-            var armorCol = new Color(0.86f, 0.80f, 0.62f);
-            for (int i = 0; i < p.MaxArmor; i++)
-            {
-                var cell = new Rect(ax + i * 14 * s, y + 1 * s, 11 * s, 11 * s);
-                Fill(cell, new Color(0.18f, 0.17f, 0.14f));
-                if (i < p.Armor) Fill(cell, armorCol);
-                else if (i == p.Armor && p.ArmorProgress > 0f)
-                {
-                    float f = p.ArmorProgress;
-                    Fill(new Rect(cell.x, cell.y + cell.height * (1f - f), cell.width, cell.height * f), new Color(armorCol.r, armorCol.g, armorCol.b, 0.55f));
-                }
-            }
-            // 电量（黄绿色，和残电、电芯一个颜色）+ 信用点
+            if (cam != null) WorldLabels(p, cam, s);
+            Vitals(p, s);
+            RoomInfo(root, p, s);
+            Dock(p, s);
+            KeyHints(s);
+            if (cam != null) Pops(cam, s);
+
+            if (Fade > 0.001f) UiKit.Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0f, 0f, 0f, Mathf.Clamp01(Fade)));
+            if (msgT > 0f && !string.IsNullOrEmpty(msg)) CenterMessage(s);
+        }
+
+        static string T(string t) => Loc.T(t);
+
+        // ---------------------------------------------------------------- 左上：状态
+        void Vitals(PlayerController p, float s)
+        {
+            int hpN = Mathf.CeilToInt(p.Hp.max);
+            float cw = 13 * s, gap = 2 * s;
+            float w = Mathf.Max(230 * s, 20 * s + hpN * (cw + gap) + 10 * s + p.MaxArmor * 11 * s + 16 * s);
+            var r = new Rect(10 * s, 10 * s, w, 58 * s);
+            UiKit.Panel(r, new Color(UiKit.Amber.r, UiKit.Amber.g, UiKit.Amber.b, 0.55f));
+            float x = r.x + 10 * s, y = r.y + 8 * s;
+
+            // 生命 + 护甲（护甲正在恢复的那格按进度填）
+            float hx = UiKit.Cells(x, y, hpN, p.Hp.hp, cw, 10 * s, gap, UiKit.Hp, new Color(0.28f, 0.08f, 0.11f, 0.9f));
+            float armorVal = p.Armor + (p.Armor < p.MaxArmor ? p.ArmorProgress : 0f);
+            UiKit.Cells(hx + 10 * s, y + 1 * s, p.MaxArmor, armorVal, 9 * s, 8 * s, 2 * s, Armor, new Color(0.2f, 0.18f, 0.14f, 0.9f));
+
+            // 电量
             var ec = Loot.EnergyCol;
-            Bar(new Rect(x, y + 20 * s, 120 * s, 6 * s), p.energy / p.maxEnergy, ec);
-            Lbl(new Rect(x + 126 * s, y + 14 * s, 120 * s, 18 * s), $"POWER {Mathf.FloorToInt(p.energy)}", new GUIStyle(label) { normal = { textColor = ec } });
-            Lbl(new Rect(x, y + 36 * s, 160 * s, 18 * s), $"₡ {p.credits}", new GUIStyle(label) { normal = { textColor = Loot.CreditCol } });
-            // RAM（骇入用）：洋红色小格，正在恢复的那格按进度填
+            y += 17 * s;
+            UiKit.Text(new Rect(x, y - 3 * s, 40 * s, 12 * s), T("PWR"), UiKit.St(8, TextAnchor.MiddleLeft, true), ec);
+            UiKit.Bar(new Rect(x + 28 * s, y, 120 * s, 5 * s), p.energy / p.maxEnergy, ec);
+            UiKit.Text(new Rect(x + 154 * s, y - 4 * s, 40 * s, 13 * s), Mathf.FloorToInt(p.energy).ToString(), UiKit.St(9, TextAnchor.MiddleLeft, true), ec);
+
+            // 闪移 + RAM + 信用点
+            y += 13 * s;
+            UiKit.Text(new Rect(x, y - 3 * s, 40 * s, 12 * s), T("DASH"), UiKit.St(8, TextAnchor.MiddleLeft, true), UiKit.Pink);
+            UiKit.Bar(new Rect(x + 28 * s, y, 34 * s, 5 * s), p.DashReady, p.DashReady >= 1f ? UiKit.Pink : new Color(0.6f, 0.2f, 0.35f), false);
             if (p.Hacker != null)
             {
                 var hk = p.Hacker;
-                Lbl(new Rect(x, y + 52 * s, 40 * s, 16 * s), "RAM", new GUIStyle(small) { alignment = TextAnchor.MiddleLeft, normal = { textColor = Hacker.HackCol } });
-                for (int i = 0; i < hk.MaxRam; i++)
-                {
-                    var cell = new Rect(x + 32 * s + i * 12 * s, y + 55 * s, 9 * s, 9 * s);
-                    Fill(cell, new Color(0.2f, 0.06f, 0.14f));
-                    float f = Mathf.Clamp01(hk.Ram - i);
-                    if (f > 0f) Fill(new Rect(cell.x, cell.y + cell.height * (1f - f), cell.width, cell.height * f), f >= 1f ? Hacker.HackCol : new Color(Hacker.HackCol.r, Hacker.HackCol.g, Hacker.HackCol.b, 0.5f));
-                }
+                UiKit.Text(new Rect(x + 72 * s, y - 3 * s, 30 * s, 12 * s), "RAM", UiKit.St(8, TextAnchor.MiddleLeft, true), Hacker.HackCol);
+                UiKit.Cells(x + 96 * s, y - 1 * s, hk.MaxRam, hk.Ram, 9 * s, 7 * s, 2 * s, Hacker.HackCol, new Color(0.22f, 0.06f, 0.15f, 0.9f));
             }
-            // 闪移冷却
-            Bar(new Rect(x, y + 30 * s, 60 * s, 4 * s), p.DashReady, new Color(1f, 0.16f, 0.43f));
+            UiKit.Text(new Rect(r.xMax - 90 * s, y - 6 * s, 80 * s, 16 * s), "₡ " + p.credits, UiKit.St(11, TextAnchor.MiddleRight, true), Loot.CreditCol);
+        }
 
-            // 两个武器槽（左下角），亮的是手里这把
-            for (int i = 0; i < 2; i++)
-            {
-                var w = p.Slots[i];
-                bool on = w != null && w == p.Weapon;
-                var r = new Rect(x + i * 150 * s, Screen.height - 50 * s, 144 * s, 38 * s);
-                Fill(r, on ? new Color(0.16f, 0.10f, 0.06f, 0.85f) : new Color(0.05f, 0.05f, 0.06f, 0.6f));
-                if (w != null) Fill(new Rect(r.x, r.y, r.width, (on ? 3 : 1) * s), Weapons.RarityColor[(int)w.rarity]);
-                string txt = w == null ? "(empty gun slot)" : $"{w.name}   {(w.thrown ? $"{p.Ammo(w)}/{p.MagSize(w)} left" : $"{p.Ammo(w)}/{p.MagSize(w)}  +{p.Reserve(w)}")}\n{Weapons.Tag(w)} · {(w.energy > 0f ? $"{w.energy:0.##} pwr" : "no power")} · Wt {w.weight}";
-                if (on && p.Reloading) Fill(new Rect(r.x, r.yMax - 3 * s, r.width * p.ReloadProgress, 3 * s), Sprites.Hex("d8a040"));
-                var st = new GUIStyle(small) { alignment = TextAnchor.MiddleLeft, normal = { textColor = on ? Color.white : new Color(0.6f, 0.6f, 0.6f) } };
-                Lbl(new Rect(r.x + 6 * s, r.y, r.width - 8 * s, r.height), txt, st);
-                if (w != null) { var gc = GUI.color; GUI.color = on ? Color.white : new Color(1f, 1f, 1f, 0.55f); WeaponArt.DrawGUI(w, new Rect(r.x + 2 * s, r.y - 24 * s, r.width, 21 * s)); GUI.color = gc; }   // 武器图画在槽的上面
-            }
-            // 近战位
-            if (p.MeleeWeapon != null)
-            {
-                var mw = p.MeleeWeapon;
-                var mr = new Rect(x + 300 * s, Screen.height - 50 * s, 144 * s, 38 * s);
-                Fill(mr, mw.signature ? new Color(0.05f, 0.03f, 0.04f, 0.92f) : new Color(0.16f, 0.07f, 0.06f, 0.85f));
-                Fill(new Rect(mr.x, mr.y, mr.width, 2 * s), mw.signature ? Weapons.SignatureCol : Weapons.RarityColor[(int)mw.rarity]);
-                if (mw.signature) Fill(new Rect(mr.x, mr.yMax - 1 * s, mr.width, 1 * s), Weapons.SignatureCol);
-                Lbl(new Rect(mr.x + 6 * s, mr.y, mr.width - 8 * s, mr.height), $"{mw.name}\nRMB · {Weapons.Tag(mw)} · {Weapons.ReachName(mw.reach)} · Wt {mw.weight}",
-                          new GUIStyle(small) { alignment = TextAnchor.MiddleLeft, normal = { textColor = Color.white } });
-                WeaponArt.DrawGUI(mw, new Rect(mr.x + 2 * s, mr.y - 24 * s, mr.width, 21 * s));
-            }
-            Lbl(new Rect(x + 450 * s, Screen.height - 50 * s, 200 * s, 40 * s), "Q swap · R reload\nG drop gun · X drop melee", new GUIStyle(small) { alignment = TextAnchor.MiddleLeft });
-            // 负重：三个武器加起来的重量
-            {
-                var lr = new Rect(x, Screen.height - 64 * s, 290 * s, 5 * s);
-                float lf = p.Load / (float)p.Capacity;
-                Fill(lr, new Color(0.1f, 0.09f, 0.08f, 0.85f));
-                Fill(new Rect(lr.x, lr.y, lr.width * Mathf.Clamp01(lf), lr.height), lf >= 1f ? Sprites.Hex("e0703a") : Sprites.Hex("b0a080"));
-                Lbl(new Rect(lr.xMax + 6 * s, lr.y - 6 * s, 120 * s, 16 * s), $"LOAD {p.Load}/{p.Capacity}", new GUIStyle(small) { alignment = TextAnchor.MiddleLeft });
-            }
-            // 换弹进度：头顶一条小进度条
-            if (p.Reloading && Camera.main != null)
-            {
-                Vector3 hp2 = Camera.main.WorldToScreenPoint(p.transform.position + Vector3.up * 3.2f);
-                var bar = new Rect(hp2.x - 22 * s, Screen.height - hp2.y, 44 * s, 4 * s);
-                Fill(bar, new Color(0f, 0f, 0f, 0.6f));
-                Fill(new Rect(bar.x, bar.y, bar.width * p.ReloadProgress, bar.height), Sprites.Hex("d8a040"));
-                Lbl(new Rect(bar.x - 20 * s, bar.y - 16 * s, bar.width + 40 * s, 14 * s), "RELOAD", new GUIStyle(small) { normal = { textColor = Sprites.Hex("d8a040") } });
-            }
-
-            // 房间信息
+        // ---------------------------------------------------------------- 右上：房间、增益
+        void RoomInfo(GameRoot root, PlayerController p, float s)
+        {
             var room = root.Room;
+            float right = Screen.width - 10 * s, y = 10 * s;
             if (room != null)
             {
                 string kind = room.Kind == RoomKind.Shop ? "Black Market" : room.Kind == RoomKind.Event ? "Event" : room.Kind == RoomKind.Signal ? "Ghost Channel" : "Combat";
-                string head = $"FLOODED DISTRICT · ROOM {room.Index}/{WorldBuilder.Part1Rooms} · {kind}";
-                string info = room.Cleared ? $"{head} · CLEARED" : $"{head} · WAVE {room.Wave}/{room.WaveCount} · {room.Alive} LEFT";
-                Lbl(new Rect(Screen.width - 260 * s, 10 * s, 250 * s, 20 * s), info, new GUIStyle(label) { alignment = TextAnchor.UpperRight });
+                var r = new Rect(right - 220 * s, y, 220 * s, 38 * s);
+                UiKit.Panel(r, new Color(UiKit.Amber.r, UiKit.Amber.g, UiKit.Amber.b, 0.55f));
+                UiKit.Text(new Rect(r.x + 10 * s, r.y + 3 * s, r.width - 20 * s, 16 * s), T("FLOODED DISTRICT"), UiKit.St(11, TextAnchor.MiddleLeft, true), UiKit.Amber);
+                UiKit.Text(new Rect(r.x + 10 * s, r.y + 3 * s, r.width - 20 * s, 16 * s), Loc.T("ROOM {0}/{1}", room.Index, WorldBuilder.Part1Rooms), UiKit.St(9, TextAnchor.MiddleRight), UiKit.Ink);
+                string state = room.Cleared ? T("CLEARED")
+                             : Loc.T("WAVE {0}/{1}", room.Wave, room.WaveCount) + "  ·  " + Loc.T("{0} LEFT", room.Alive);
+                UiKit.Text(new Rect(r.x + 10 * s, r.y + 19 * s, r.width - 20 * s, 14 * s), T(kind), UiKit.St(9), UiKit.Dim);
+                UiKit.Text(new Rect(r.x + 10 * s, r.y + 19 * s, r.width - 20 * s, 14 * s), state, UiKit.St(9, TextAnchor.MiddleRight, true), room.Cleared ? UiKit.Amber : UiKit.Ink);
+                y = r.yMax + 6 * s;
             }
-            Lbl(new Rect(Screen.width - 360 * s, 26 * s, 350 * s, 20 * s),
-                      $"{p.Weapon.name}  rate {p.fireRate:0.0}  dmg {p.bulletDamage:0.00}   (debug: 1-9, 0, - swap weapon)",
-                      new GUIStyle(label) { alignment = TextAnchor.UpperRight, fontStyle = FontStyle.Normal });
 
-            // 奖励名称
-            var cam = Camera.main;
+            // 已经拿到的增益：一排小牌子，从右往左排，放不下换行
+            if (p.BuffStacks.Count == 0) return;
+            var st = UiKit.St(8);
+            float x = right, rowH = 14 * s, minX = Screen.width - 330 * s;
+            foreach (var kv in p.BuffStacks)
+            {
+                var b = Buffs.Get(kv.Key);
+                if (b == null) continue;
+                string t = T(b.name) + (kv.Value > 1 ? " ×" + kv.Value : "");
+                float w = UiKit.Width(t, st) + 12 * s;
+                if (x - w < minX) { x = right; y += rowH + 3 * s; }
+                x -= w;
+                var r = new Rect(x, y, w, rowH);
+                UiKit.Fill(r, new Color(0.06f, 0.045f, 0.06f, 0.82f));
+                UiKit.Fill(new Rect(r.x, r.y, 2 * s, r.height), UiKit.Amber);
+                UiKit.Text(new Rect(r.x + 6 * s, r.y, r.width - 6 * s, r.height), t, st, UiKit.Ink);
+                x -= 4 * s;
+            }
+        }
+
+        // ---------------------------------------------------------------- 左下：武器栏
+        void Dock(PlayerController p, float s)
+        {
+            float h = 50 * s, y = Screen.height - 16 * s - h, x = 10 * s;
+            var inHand = p.InHand;
+            for (int i = 0; i < 2; i++)
+            {
+                var w = p.Slots[i];
+                float cw = i == 0 ? 180 * s : 160 * s;
+                WeaponCard(p, w, new Rect(x, y, cw, h), w != null && w == inHand, false, s);
+                x += cw + 8 * s;
+            }
+            if (p.MeleeWeapon != null) { WeaponCard(p, p.MeleeWeapon, new Rect(x, y, 160 * s, h), p.MeleeWeapon == inHand, true, s); x += 160 * s; }
+
+            // 负重：武器栏下面一道
+            var lr = new Rect(10 * s, Screen.height - 10 * s, x - 10 * s - 90 * s, 3 * s);
+            float lf = p.Load / (float)p.Capacity;
+            UiKit.Bar(lr, lf, lf >= 1f ? Sprites.Hex("e0703a") : new Color(0.69f, 0.63f, 0.5f), false);
+            UiKit.Text(new Rect(lr.xMax + 6 * s, lr.y - 6 * s, 90 * s, 14 * s), Loc.T("LOAD {0}/{1}", p.Load, p.Capacity), UiKit.St(8), UiKit.Dim);
+
+            // 换弹：头顶一条小进度条
+            if (p.Reloading && Camera.main != null)
+            {
+                Vector3 sp = Camera.main.WorldToScreenPoint(p.transform.position + Vector3.up * 3.2f);
+                var bar = new Rect(sp.x - 22 * s, Screen.height - sp.y, 44 * s, 4 * s);
+                UiKit.Bar(bar, p.ReloadProgress, Reload, false);
+                UiKit.Text(new Rect(bar.x - 20 * s, bar.y - 14 * s, bar.width + 40 * s, 12 * s), T("RELOAD"), UiKit.St(8, TextAnchor.MiddleCenter, true), Reload);
+            }
+        }
+
+        /// <summary>一个武器位：手上那把描洋红边、左边一道洋红条；武器图浮在面板上方；右边是弹药；底下一条技能（手上那把标出技能键）。</summary>
+        void WeaponCard(PlayerController p, WeaponDef w, Rect r, bool inHand, bool melee, float s)
+        {
+            if (w == null)
+            {
+                UiKit.Panel(r, new Color(0.4f, 0.36f, 0.36f, 0.35f), new Color(0.03f, 0.025f, 0.035f, 0.55f), false);
+                UiKit.Text(r, T("(empty gun slot)"), UiKit.St(9, TextAnchor.MiddleCenter), UiKit.Dim);
+                return;
+            }
+            Color rar = w.signature ? Weapons.SignatureCol : Weapons.RarityColor[(int)w.rarity];
+            Color line = inHand ? UiKit.Pink : new Color(rar.r, rar.g, rar.b, 0.45f);
+            UiKit.Panel(r, line, inHand ? new Color(0.09f, 0.04f, 0.07f, 0.9f) : new Color(0.04f, 0.03f, 0.045f, 0.75f), inHand);
+            if (inHand) UiKit.Fill(new Rect(r.x + 1 * s, r.y + 6 * s, 2 * s, r.height - 12 * s), UiKit.Pink);
+
+            // 武器图浮在上面
+            var gc = GUI.color;
+            GUI.color = inHand ? Color.white : new Color(1f, 1f, 1f, 0.5f);
+            WeaponArt.DrawGUI(w, new Rect(r.x + 8 * s, r.y - 22 * s, r.width - 16 * s, 20 * s));
+            GUI.color = gc;
+
+            Color ink = inHand ? Color.white : new Color(0.66f, 0.63f, 0.62f);
+            float tx = r.x + 9 * s;
+            UiKit.Text(new Rect(tx, r.y + 3 * s, r.width * 0.62f, 14 * s), T(w.name), UiKit.St(9.5f, TextAnchor.MiddleLeft, true), ink);
+            string sub = melee ? $"{T(Weapons.Tag(w))} · {T(Weapons.ReachName(w.reach))} · {Loc.T("Wt {0}", w.weight)}"
+                               : $"{T(Weapons.Tag(w))} · {(w.energy > 0f ? Loc.T("{0} pwr", w.energy.ToString("0.##")) : T("no power"))}";
+            UiKit.Text(new Rect(tx, r.y + 16 * s, r.width * 0.7f, 11 * s), sub, UiKit.St(7.5f), new Color(ink.r, ink.g, ink.b, 0.65f));
+
+            // 右上：弹药（近战位：右键键帽）
+            if (melee) UiKit.Keys(r.xMax - 8 * s - KeyW(UiKit.Pad ? "B" : "RMB", s), r.y + 4 * s, UiKit.Pad ? "B" : "RMB", UiKit.Amber, 8);
+            else
+            {
+                string big = p.Ammo(w).ToString(), small = w.thrown ? "/" + p.MagSize(w) : $"/{p.MagSize(w)}  +{p.Reserve(w)}";
+                var bst = UiKit.St(15, TextAnchor.MiddleRight, true); var sst = UiKit.St(8, TextAnchor.MiddleRight);
+                float sw = UiKit.Width(small, sst);
+                bool empty = p.Ammo(w) <= 0;
+                UiKit.Text(new Rect(r.xMax - 8 * s - sw, r.y + 6 * s, sw, 14 * s), small, sst, new Color(ink.r, ink.g, ink.b, 0.6f));
+                UiKit.Text(new Rect(r.x, r.y + 1 * s, r.width - 10 * s - sw, 22 * s), big, bst, empty ? UiKit.Hp : ink);
+                if (inHand && p.Reloading) UiKit.Fill(new Rect(r.x + 6 * s, r.yMax - 3 * s, (r.width - 12 * s) * p.ReloadProgress, 2 * s), Reload);
+            }
+
+            // 技能条
+            var sk = WeaponSkills.Of(w);
+            if (sk == null) return;
+            var sr = new Rect(r.x + 8 * s, r.yMax - 17 * s, r.width - 16 * s, 12 * s);
+            float k = p.SkillReady01(w);
+            bool ready = k >= 1f;
+            float kx = sr.x;
+            if (inHand) kx += UiKit.Key(sr.x, sr.y - 1 * s, UiKit.Pad ? "RB" : "C", ready ? UiKit.Amber : UiKit.Dim, 7) + 4 * s;
+            var bar = new Rect(kx, sr.yMax, sr.xMax - kx, 2 * s);
+            UiKit.Fill(bar, new Color(0.2f, 0.16f, 0.18f, 0.9f));
+            UiKit.Fill(new Rect(bar.x, bar.y, bar.width * k, bar.height), ready ? (inHand ? UiKit.Amber : new Color(0.7f, 0.6f, 0.45f, 0.8f)) : new Color(0.55f, 0.45f, 0.4f, 0.7f));
+            string label = T(sk.name) + (ready ? "" : $"  {p.SkillLeft(w):0.0}s");
+            UiKit.Text(new Rect(kx, sr.y - 1 * s, sr.xMax - kx, 11 * s), label, UiKit.St(7.5f, TextAnchor.MiddleLeft, inHand), inHand && ready ? UiKit.Amber : new Color(ink.r, ink.g, ink.b, 0.7f));
+        }
+
+        static float KeyW(string key, float s) => Mathf.Max(14 * s, UiKit.Width(key, UiKit.St(8, TextAnchor.MiddleCenter, true)) + 8 * s);
+
+        // ---------------------------------------------------------------- 右下：常用按键
+        static readonly (string kb, string pad, string label)[] HintKeys =
+        {
+            ("C", "RB", "Skill"), ("Space", "A", "Dash"), ("F", "LB", "Hack"), ("Q", "Y", "Swap"), ("E", "X", "Interact"), ("Esc", "Start", "Menu"),
+        };
+        void KeyHints(float s)
+        {
+            var items = new (string, string)[HintKeys.Length];
+            for (int i = 0; i < HintKeys.Length; i++) items[i] = (UiKit.Pad ? HintKeys[i].pad : HintKeys[i].kb, T(HintKeys[i].label));
+            var c = GUI.color; GUI.color = new Color(1f, 1f, 1f, 0.7f);
+            UiKit.Hints(Screen.width - 12 * s, Screen.height - 24 * s, items, 8);
+            GUI.color = c;
+        }
+
+        // ---------------------------------------------------------------- 世界里的字
+        void WorldLabels(PlayerController p, Camera cam, float s)
+        {
+            // 地上的奖励
             foreach (var pk in Pickup.All)
             {
                 Vector3 sp = cam.WorldToScreenPoint(pk.transform.position + Vector3.up * 1.1f);
-                var bst = new GUIStyle(small) { wordWrap = true, normal = { textColor = pk.LabelColor } };
-                Fill(new Rect(sp.x - 75 * s, Screen.height - sp.y - 14 * s, 150 * s, 32 * s), new Color(0f, 0f, 0f, 0.5f));
-                Lbl(new Rect(sp.x - 75 * s, Screen.height - sp.y - 13 * s, 150 * s, 32 * s), pk.Label, bst);
+                var r = new Rect(sp.x - 75 * s, Screen.height - sp.y - 14 * s, 150 * s, 30 * s);
+                UiKit.Fill(r, new Color(0.03f, 0.02f, 0.04f, 0.6f));
+                UiKit.Fill(new Rect(r.x, r.y, r.width, 1 * s), new Color(pk.LabelColor.r, pk.LabelColor.g, pk.LabelColor.b, 0.7f));
+                UiKit.Text(new Rect(r.x + 4 * s, r.y + 1 * s, r.width - 8 * s, r.height), T(pk.Label), UiKit.St(8, TextAnchor.UpperCenter, false, true), pk.LabelColor);
             }
 
-            // 地上能互动的东西：名字常驻，离得最近的那个显示操作提示
+            // 能互动的东西：名字常驻，离得最近的那个显示操作提示
             var cur = Interactable.Current;
             foreach (var it in Interactable.All)
             {
-                string lb = it == cur ? it.Prompt : it.Label;
+                bool on = it == cur;
+                string lb = on ? it.Prompt : it.Label;
                 if (string.IsNullOrEmpty(lb)) continue;
                 Vector3 sp = cam.WorldToScreenPoint(it.LabelPoint);
                 Color tc = it is WeaponPickup wpk ? wpk.LabelColor : new Color(0.8f, 0.75f, 0.68f);
-                var st = new GUIStyle(small) { normal = { textColor = it == cur ? Color.white : tc } };
-                if (it == cur) { st.fontStyle = FontStyle.Bold; Fill(new Rect(sp.x - 120 * s, Screen.height - sp.y - 14 * s, 240 * s, 30 * s), new Color(0f, 0f, 0f, 0.55f)); }
-                Lbl(new Rect(sp.x - 120 * s, Screen.height - sp.y - 12 * s, 240 * s, 30 * s), lb, st);
-            }
-
-            // 已经拿到的增益（右上角，房间信息下面）
-            if (p.BuffStacks.Count > 0)
-            {
-                var sb = new System.Text.StringBuilder();
-                foreach (var kv in p.BuffStacks)
+                var st = UiKit.St(8, TextAnchor.UpperCenter, on, true);
+                var r = new Rect(sp.x - 120 * s, Screen.height - sp.y - 12 * s, 240 * s, 30 * s);
+                if (on)
                 {
-                    var b = Buffs.Get(kv.Key);
-                    if (b == null) continue;
-                    sb.Append(b.name).Append(kv.Value > 1 ? $"×{kv.Value}" : "").Append("  ");
+                    float hgt = st.CalcHeight(new GUIContent(T(lb)), r.width - 12 * s) + 8 * s;
+                    var bg = new Rect(r.x, r.y - 3 * s, r.width, hgt);
+                    UiKit.Panel(bg, new Color(tc.r, tc.g, tc.b, 0.7f), new Color(0.03f, 0.02f, 0.04f, 0.82f), false);
+                    UiKit.Text(new Rect(r.x + 6 * s, r.y + 1 * s, r.width - 12 * s, hgt), T(lb), st, Color.white);
                 }
-                Lbl(new Rect(Screen.width - 360 * s, 42 * s, 350 * s, 40 * s), sb.ToString(),
-                          new GUIStyle(small) { alignment = TextAnchor.UpperRight, wordWrap = true });
+                else UiKit.Text(r, T(lb), st, tc);
             }
 
             // 骇入目标：四个角的选框，蓄力时往里收；RAM 不够时变灰
@@ -198,58 +280,55 @@ namespace NeonDrift
                 Color bc = enough ? Hacker.HackCol : new Color(0.5f, 0.5f, 0.5f, 0.8f);
                 Vector3 sp = cam.WorldToScreenPoint(tg.HackPoint);
                 float cx = sp.x, cy = Screen.height - sp.y;
-                float r = (22f - 8f * p.Hacker.Charge + Mathf.Sin(Time.unscaledTime * 6f) * 1.5f) * s, l = 6 * s, th = 2 * s;
-                for (int sx = -1; sx <= 1; sx += 2) for (int sy = -1; sy <= 1; sy += 2)
-                {
-                    float px = cx + sx * r, py = cy + sy * r;
-                    Fill(new Rect(sx < 0 ? px : px - l, py - th / 2f, l, th), bc);
-                    Fill(new Rect(px - th / 2f, sy < 0 ? py : py - l, th, l), bc);
-                }
-                Lbl(new Rect(cx - 80 * s, cy + r + 2 * s, 160 * s, 16 * s), $"F {tg.HackName} ({tg.HackCost} RAM)",
-                          new GUIStyle(small) { normal = { textColor = bc } });
+                float rr = (22f - 8f * p.Hacker.Charge + Mathf.Sin(Time.unscaledTime * 6f) * 1.5f) * s, l = 6 * s, th = 2 * s;
+                for (int sx = -1; sx <= 1; sx += 2)
+                    for (int sy = -1; sy <= 1; sy += 2)
+                    {
+                        float px = cx + sx * rr, py = cy + sy * rr;
+                        UiKit.Fill(new Rect(sx < 0 ? px : px - l, py - th / 2f, l, th), bc);
+                        UiKit.Fill(new Rect(px - th / 2f, sy < 0 ? py : py - l, th, l), bc);
+                    }
+                string key = UiKit.Pad ? "LB" : "F";
+                float kw = KeyW(key, s);
+                string name = $"{T(tg.HackName)} ({tg.HackCost} RAM)";
+                float nw = UiKit.Width(name, UiKit.St(8));
+                float x0 = cx - (kw + 4 * s + nw) / 2f, y0 = cy + rr + 4 * s;
+                UiKit.Keys(x0, y0, key, bc, 8);
+                UiKit.Text(new Rect(x0 + kw + 4 * s, y0, nw + 4 * s, 14 * s), name, UiKit.St(8), bc);
             }
+        }
 
-            // 飘字
-            if (cam != null)
-                foreach (var pp in pops)
-                {
-                    float k = pp.t / 0.8f;
-                    Vector3 sp2 = cam.WorldToScreenPoint(pp.pos + Vector2.up * (0.3f + k * 0.8f));
-                    var c = pp.col; c.a = 1f - k * k;
-                    var st2 = new GUIStyle(label) { alignment = TextAnchor.MiddleCenter, fontSize = Mathf.RoundToInt((pp.text == "CRIT" ? 15 : 11) * s * (k < 0.15f ? 1.3f : 1f)), normal = { textColor = c } };
-                    var sh = new GUIStyle(st2) { normal = { textColor = new Color(0f, 0f, 0f, c.a * 0.8f) } };
-                    var rr = new Rect(sp2.x - 60 * s, Screen.height - sp2.y - 12 * s, 120 * s, 24 * s);
-                    Lbl(new Rect(rr.x + 1 * s, rr.y + 1 * s, rr.width, rr.height), pp.text, sh);
-                    Lbl(rr, pp.text, st2);
-                }
-
-            // 转场黑幕
-            if (Fade > 0.001f) Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0f, 0f, 0f, Mathf.Clamp01(Fade)));
-
-            // 中央提示
-            if (msgT > 0f && !string.IsNullOrEmpty(msg))
+        // ---------------------------------------------------------------- 飘字、提示
+        void Pops(Camera cam, float s)
+        {
+            foreach (var pp in pops)
             {
-                var r = new Rect(Screen.width / 2f - 260 * s, Screen.height - 110 * s, 520 * s, 60 * s);
-                Fill(r, new Color(0.03f, 0.02f, 0.06f, 0.75f));
-                Lbl(r, msg, big);
+                float k = pp.t / 0.8f;
+                Vector3 sp = cam.WorldToScreenPoint(pp.pos + Vector2.up * (0.3f + k * 0.8f));
+                var c = pp.col; c.a = 1f - k * k;
+                bool crit = pp.text == "CRIT";
+                var st = UiKit.St((crit ? 15 : 11) * (k < 0.15f ? 1.3f : 1f), TextAnchor.MiddleCenter, true);
+                var r = new Rect(sp.x - 60 * s, Screen.height - sp.y - 12 * s, 120 * s, 24 * s);
+                string t = T(pp.text);
+                var o = st.normal.textColor;
+                st.normal.textColor = new Color(0f, 0f, 0f, c.a * 0.85f);                              // 四个方向描一圈黑边
+                float d = Mathf.Max(1f, Mathf.Round(s));
+                GUI.Label(new Rect(r.x - d, r.y, r.width, r.height), t, st); GUI.Label(new Rect(r.x + d, r.y, r.width, r.height), t, st);
+                GUI.Label(new Rect(r.x, r.y - d, r.width, r.height), t, st); GUI.Label(new Rect(r.x, r.y + d, r.width, r.height), t, st);
+                st.normal.textColor = c; GUI.Label(r, t, st);
+                st.normal.textColor = o;
             }
         }
 
-        /// <summary>所有文字都从这里画：先翻译成当前语言。</summary>
-        static void Lbl(Rect r, string t, GUIStyle st) => GUI.Label(r, Loc.T(t), st);
-
-        void Fill(Rect r, Color c)
+        void CenterMessage(float s)
         {
-            var old = GUI.color;
-            GUI.color = c;
-            GUI.DrawTexture(r, white);
-            GUI.color = old;
-        }
-
-        void Bar(Rect r, float t, Color c)
-        {
-            Fill(r, new Color(c.r * 0.2f, c.g * 0.2f, c.b * 0.25f, 0.9f));
-            Fill(new Rect(r.x, r.y, r.width * Mathf.Clamp01(t), r.height), c);
+            var st = UiKit.St(12, TextAnchor.MiddleCenter, true, true);
+            string t = T(msg);
+            float w = 520 * s, h = Mathf.Max(40 * s, st.CalcHeight(new GUIContent(t), w - 40 * s) + 18 * s);
+            var r = new Rect(Screen.width / 2f - w / 2f, Screen.height - 100 * s - h, w, h);
+            float a = Mathf.Clamp01(msgT / 0.3f);
+            UiKit.Panel(r, new Color(UiKit.Amber.r, UiKit.Amber.g, UiKit.Amber.b, 0.6f * a), new Color(0.04f, 0.025f, 0.05f, 0.85f * a));
+            UiKit.Text(new Rect(r.x + 20 * s, r.y, r.width - 40 * s, r.height), t, st, new Color(1f, 1f, 1f, a));
         }
     }
 }

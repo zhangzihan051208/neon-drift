@@ -12,6 +12,7 @@ namespace NeonDrift
     ///   近战挥完    MeleeSwing  震屏、卡肉停顿、镜头顶、命中音效；返回零自己被反推的速度
     ///   子弹命中    BulletHit   震屏；重武器（狙击 / 磁轨 / 独头弹）加短停顿和镜头顶
     ///   开枪后坐    GunPush     重武器把零往后推的速度
+    ///   技能        SkillCast / SkillHitMark / SkillLanded   技能打中一律按暴击的手感来（见下面「技能」一节）
     ///
     /// 白闪（Health）、击退和硬直（Enemy）、命中特效（PixelFx）各在自己的地方，这里不重复。
     /// </summary>
@@ -103,6 +104,48 @@ namespace NeonDrift
             if (!heavy) return;
             GameRoot.Hitstop(0.03f);
             CameraRig.Kick(dir, 0.07f);
+        }
+
+        // ---------------------------------------------------------------- 技能
+        // 技能打中一律按暴击的手感来：每个被打中的敌人身上一个白色十字闪光 + 白红冲击，
+        // 整次技能合起来再给一次「暴击级」的震屏、停顿、镜头顶、暴击音效和手柄震动。
+        // 只是手感，不加伤害；真的暴击了照样另外出「暴击」字。
+        // 多段、多目标的技能（连抽、二十发子弹）不会一下一下叠成卡顿：两次之间至少隔 SkillFeelGap 秒（真实时间）。
+
+        static readonly Color CritRed = new Color(1f, 0.31f, 0.25f);
+        const float SkillFeelGap = 0.08f;
+        static float skillFeelAt = -9f;
+
+        /// <summary>放技能的一瞬间：镜头往技能方向轻轻一顶 + 手柄轻震，让「按下去」有回应。</summary>
+        public static void SkillCast(Vector2 aim)
+        {
+            CameraRig.Kick(aim, 0.06f);
+            Rumble(0.2f, 0.35f, 0.06f);
+        }
+
+        /// <summary>技能打中一个敌人：在打中的地方放暴击样式的闪光（比真暴击小一号）。</summary>
+        public static void SkillHitMark(Vector2 at, Color weapon)
+        {
+            PixelFx.Play(PixelFx.Cross(7), at, 45f, Color.white, 26f, 6002);
+            PixelFx.Play(PixelFx.Impact(7), at, 0f, Color.Lerp(weapon, CritRed, 0.5f), 24f, 6001);
+            Effects.Sparks(at, Color.white, 3, 5f);
+        }
+
+        /// <summary>
+        /// 技能这一下打中了 hits 个敌人：暴击级的震屏、停顿、镜头顶、音效和震动。
+        /// weight 0–1：子弹类 0.3 左右（一次技能会打中很多下），挥砍 0.7，钝器 / 大招 1。打中的越多稍微再重一点。
+        /// </summary>
+        public static void SkillLanded(Vector2 at, Vector2 dir, int hits, float weight)
+        {
+            if (hits <= 0 || Time.unscaledTime - skillFeelAt < SkillFeelGap) return;
+            skillFeelAt = Time.unscaledTime;
+            float k = Mathf.Clamp01(weight + 0.08f * (hits - 1));
+            Sfx.Play("crit", Mathf.Lerp(0.6f, 1f, k), at, 0.04f, 0.06f);
+            Effects.Flash(at, Color.white, Mathf.Lerp(2.5f, 4f, k), 2f, 0.08f);
+            CameraRig.Shake(Mathf.Lerp(0.08f, 0.22f, k));
+            if (dir.sqrMagnitude > 1e-4f) CameraRig.Kick(dir.normalized, Mathf.Lerp(0.05f, 0.15f, k));
+            GameRoot.Hitstop(Mathf.Lerp(0.03f, 0.09f, k));                                  // 慢动作正在放时 Hitstop 自己会跳过
+            Rumble(Mathf.Lerp(0.3f, 0.7f, k), Mathf.Lerp(0.5f, 0.8f, k), Mathf.Lerp(0.06f, 0.15f, k));
         }
 
         // ---------------------------------------------------------------- 手柄震动

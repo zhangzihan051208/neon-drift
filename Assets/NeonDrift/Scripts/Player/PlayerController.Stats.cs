@@ -16,6 +16,7 @@ namespace NeonDrift
         /// <summary>判定这一下打 e 是不是暴击：武器基础暴击率 + 增益 + 各种条件。</summary>
         public bool RollCrit(WeaponDef w, Enemy e)
         {
+            if (forcedCrits > 0 && w != null && w == forcedCritW) { forcedCrits--; return true; }   // 技能：接下来几下必暴击
             float c = (w != null ? w.crit : 0f) + CritChance;
             if (e != null)
             {
@@ -94,7 +95,7 @@ namespace NeonDrift
             if (N("reactive") == 0 || Time.time < reactiveCd) return;
             reactiveCd = Time.time + 1f;
             Vector2 at = (Vector2)transform.position + Vector2.up * 0.1f;
-            PixelFx.Play(PixelFx.Smash(Mathf.RoundToInt(2.2f * Sprites.PPU)), at, 0f, Buffs.GroupColor[(int)BuffGroup.Defense], 22f, -29950);
+            PixelFx.PlayShockwave(at, Mathf.RoundToInt(2.2f * Sprites.PPU), Buffs.GroupColor[(int)BuffGroup.Defense], 22f);
             Effects.Flash(at, Buffs.GroupColor[(int)BuffGroup.Defense], 4f, 1.8f, 0.12f);
             foreach (var e in Enemy.All.ToArray())
             {

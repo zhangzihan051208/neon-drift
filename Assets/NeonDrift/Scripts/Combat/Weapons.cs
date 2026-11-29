@@ -60,6 +60,32 @@ namespace NeonDrift
     {
         static Color H(string s) => Sprites.Hex(s);
 
+        // ---------------------------------------------------------------- 枪械整体手感
+        // 在下面武器表的数值上统一再乘：调整体手感改这里，单把枪之间的差异改表里。投掷的冷兵器不受影响。
+        /// <summary>子弹飞行速度（飞行时间同时缩短，射程不变）。</summary>
+        public const float BulletSpeedMul = 1.5f;
+        /// <summary>单发武器的散布（霰弹这类一次打出多发的不改：散开是它的设计）。</summary>
+        public const float SpreadMul = 0.5f;
+        /// <summary>射速（只对枪）。</summary>
+        public const float FireRateMul = 1.25f;
+
+        // ---------------------------------------------------------------- 近战整体手感
+        /// <summary>近战挥动速度整体再慢一点。</summary>
+        public const float MeleeRateMul = 0.85f;
+        /// <summary>长刀（刀类、攻击距离 ≥ LongBladeRange）再慢一档：刀越长挥得越沉。</summary>
+        public const float LongBladeRateMul = 0.8f, LongBladeRange = 1.9f;
+        /// <summary>调慢以后最慢不低于每秒几下（本来就比这慢的大家伙不动）。</summary>
+        public const float MeleeMinRate = 1.2f;
+
+        /// <summary>这把武器的基础攻速（每秒几下）：表里的数值乘上上面的整体倍数，增益在这之上再乘。</summary>
+        public static float BaseRate(WeaponDef w)
+        {
+            if (w.thrown) return w.fireRate;
+            if (w.melee == 0) return w.fireRate * FireRateMul;
+            float r = w.fireRate * MeleeRateMul * (w.melee == 1 && w.range >= LongBladeRange ? LongBladeRateMul : 1f);
+            return Mathf.Max(r, Mathf.Min(w.fireRate, MeleeMinRate));
+        }
+
         public static readonly string[] RarityName = { "Common", "Uncommon", "Rare", "Epic", "Legendary" };
         // 精良原定蓝色，因为场景里不用蓝青色的光，改成洋红
         public static readonly Color[] RarityColor = { H("d8d4cc"), H("7ee05a"), H("ff4fd8"), H("b066ff"), H("ff9a2a") };

@@ -95,6 +95,59 @@ namespace NeonDrift
         }
     }
 
+    /// <summary>
+    /// 加持光焰（技能蓄力、加持时用）：人物身边往上飘的小火苗 + 脚下一圈淡淡的光，持续 duration 秒。
+    /// 不改人物本身的颜色；颜色往暖灰里压一点，不花哨。火苗一半在人物后面、一半在前面，看起来是包着人烧的。
+    /// </summary>
+    public class AuraEmitter : MonoBehaviour
+    {
+        Color col; float left, tick, glowT;
+        static readonly Color Muted = new Color(0.86f, 0.84f, 0.80f);
+
+        public static void Attach(Transform t, Color c, float duration)
+        {
+            var a = t.gameObject.AddComponent<AuraEmitter>();
+            a.col = Color.Lerp(c, Muted, 0.35f); a.left = duration;
+        }
+
+        void Update()
+        {
+            left -= Time.deltaTime;
+            if (left <= 0f) { Destroy(this); return; }
+            glowT -= Time.deltaTime;
+            if (glowT <= 0f) { glowT = 0.25f; Effects.Flash((Vector2)transform.position + Vector2.up * 0.3f, col, 1.8f, 0.7f, 0.3f); }
+            tick -= Time.deltaTime;
+            if (tick > 0f) return;
+            tick = 0.035f;
+            var fl = PixelFx.BurnFlame();
+            bool behind = Random.value < 0.5f;
+            float x = Random.Range(-0.5f, 0.5f);
+            var sr = Sprites.Make(transform, "Wisp", fl[Random.Range(0, fl.Length)], new Color(col.r, col.g, col.b, 0.85f), behind ? -6 : 6,
+                                  new Vector2(x, Random.Range(0.1f, 0.5f) + (1f - Mathf.Abs(x) * 2f) * Random.Range(0f, 1.2f)));
+            sr.sharedMaterial = Glow.Mat();
+            sr.transform.localScale = Vector3.one * Random.Range(0.6f, 1f);
+            var r = sr.gameObject.AddComponent<Rise>();
+            r.speed = Random.Range(1.6f, 2.6f); r.life = r.maxLife = Random.Range(0.25f, 0.45f);
+        }
+    }
+
+    /// <summary>往上飘、慢慢变小变淡的小东西（加持火苗）。</summary>
+    public class Rise : MonoBehaviour
+    {
+        public float speed = 2f, life = 0.3f, maxLife = 0.3f;
+        SpriteRenderer sr; Color c0; Vector3 s0;
+        void Start() { sr = GetComponent<SpriteRenderer>(); c0 = sr.color; s0 = transform.localScale; }
+        void Update()
+        {
+            life -= Time.deltaTime;
+            if (life <= 0f) { Destroy(gameObject); return; }
+            float k = life / maxLife;
+            transform.position += Vector3.up * speed * Time.deltaTime;
+            transform.localScale = s0 * (0.5f + 0.5f * k);
+            var c = c0; c.a *= k; sr.color = c;
+        }
+    }
+
     public class Fader : MonoBehaviour
     {
         public Vector2 velocity;
@@ -136,6 +189,7 @@ namespace NeonDrift
         static Sprite sprite;
         Transform target;
         SpriteRenderer sr;
+        Vector3 baseScale; float baseAlpha;
 
         public static void Attach(Transform target, float width, float alpha = 0.55f)
         {
@@ -162,7 +216,8 @@ namespace NeonDrift
             gs.sr.sharedMaterial = Sprites.Unlit;
             gs.sr.color = new Color(0f, 0f, 0f, alpha);
             gs.sr.sortingOrder = -29974;
-            go.transform.localScale = new Vector3(width / 2f, width / 2f, 1f);
+            go.transform.localScale = gs.baseScale = new Vector3(width / 2f, width / 2f, 1f);
+            gs.baseAlpha = alpha;
             go.transform.position = target.position;
         }
 
@@ -172,6 +227,10 @@ namespace NeonDrift
             transform.position = target.position + Vector3.up * 0.08f;
             var body = target.GetComponentInChildren<SpriteRenderer>();
             sr.enabled = target.gameObject.activeInHierarchy && body != null && body.enabled;
+            var lift = target.GetComponent<JumpLift>();                                     // 跳起来：影子留在地上，越高越小越淡
+            float k = lift != null ? Mathf.Clamp01(lift.Height / 1.6f) : 0f;
+            transform.localScale = baseScale * (1f - 0.35f * k);
+            sr.color = new Color(0f, 0f, 0f, baseAlpha * (1f - 0.4f * k));
         }
     }
 

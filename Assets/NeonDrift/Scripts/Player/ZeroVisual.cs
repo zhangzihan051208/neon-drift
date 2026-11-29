@@ -108,6 +108,42 @@ namespace NeonDrift
         /// <summary>正在播挥砍动作（这时手上那层武器图不画，刀已经画在人物图上）。</summary>
         public bool Slashing => slashT >= 0f;
 
+        // ---------------------------------------------------------------- 武器技能的动作（用现有的动作图拼出来）
+        // 突进：放闪移图；蓄力：挥砍停在蓄力帧；加持：人物身边冒一圈往上飘的火苗（不改人物本身的颜色）。
+        // 只用现有动作图能做好的动作，转圈这类拼出来不好看的不做。
+        float lungeAnimT, lungeAnimTime; Vector2 lungeAnimDir;
+        float slashHold;
+
+        // 跳跃：下蹲 → 腾空（左右用跑步图里腿收起来的那帧，其他方向用举起武器那帧）→ 最高点举起 → 往下劈 → 落地下蹲。
+        // 离地多高由 JumpLift 管，这里只换图。
+        float jumpAnimT = -1f, jumpCrouch, jumpAir; Vector2 jumpAnimDir;
+        static readonly float[] LandDur = { 0.07f, 0.06f, 0.07f };          // 落地：4 劈到底（蹲下）→ 5 → 6
+        /// <summary>这一帧不画手上的武器（跳跃腾空用的跑步图里没有握武器的手）。</summary>
+        public bool HideHeld { get; private set; }
+
+        /// <summary>跳跃动作：先蹲 crouch 秒，腾空 air 秒，再播落地。</summary>
+        public void PlayJump(Vector2 dir, float crouch, float air)
+        {
+            if (!Ready || dying || dir.sqrMagnitude < 0.0001f) return;
+            string key = "melee_v_" + Key8(dir);
+            if (!anims.ContainsKey(key)) return;
+            jumpAnimDir = dir; jumpAnimT = 0f; jumpCrouch = crouch; jumpAir = air;
+            slashKey = key; slashT = 0f; slashHold = 0f; slashFrame = 5; lungeAnimT = 0f;
+            gunPhase = GunPhase.Off; hitting = false; lastLook = dir;
+        }
+
+        /// <summary>突进：time 秒内放闪移动作（朝 dir）。</summary>
+        public void PlayLunge(Vector2 dir, float time) { if (!Ready) return; lungeAnimDir = dir; lungeAnimT = lungeAnimTime = time; slashT = -1f; }
+        /// <summary>加持光焰：身边往上飘的火苗 + 脚下淡光，持续 time 秒（蓄力、加持类技能）。</summary>
+        public void Pulse(Color c, float time) => AuraEmitter.Attach(transform, c, time);
+        /// <summary>蓄力挥砍：先停在蓄力帧 hold 秒，再劈下去。</summary>
+        public bool PlaySlashCharged(bool horizontal, Vector2 dir, float hold)
+        {
+            if (!PlaySlash(horizontal, dir)) return false;
+            slashHold = hold; slashFrame = 1;
+            return true;
+        }
+
         /// <summary>
         /// 播一刀挥砍：horizontal 为横劈，否则竖劈，方向取最近的八方向。没有这套图时返回 false。
         /// </summary>
@@ -120,6 +156,7 @@ namespace NeonDrift
             slashKey = key;
             slashFrame = SlashSeq[0];
             slashT = 0f;
+            slashHold = 0f;
             gunPhase = GunPhase.Off;
             hitting = false;
             lastLook = dir;
@@ -130,7 +167,7 @@ namespace NeonDrift
         public bool SlashHand(out Vector3 pos, out float angle, out bool behind)
         {
             pos = Vector3.zero; angle = 0f; behind = false;
-            if (!Slashing || !grips.TryGetValue(slashKey.Substring(6), out var g) || slashFrame >= g.Length) return false;
+            if (!Slashing || slashFrame < 0 || !grips.TryGetValue(slashKey.Substring(6), out var g) || slashFrame >= g.Length) return false;
             var r = g[slashFrame];
             const float PivotFromTop = 216f - 28f;                            // melee_ 格子 240×216，脚底（pivot）离下边 28 行
             var local = new Vector3((r[0] + 0.5f - CellW * 0.5f) / PPU, (PivotFromTop - (r[1] + 0.5f)) / PPU, 0f);
@@ -248,12 +285,47 @@ namespace NeonDrift
             if (mode != loco || dir != locoDir) { loco = mode; locoDir = dir; locoTime = 0f; }
             else locoTime += Time.deltaTime;
 
-            if (dashing)
+            HideHeld = false;
+            if (jumpAnimT >= 0f)
+            {
+                jumpAnimT += Time.deltaTime;
+                float t = jumpAnimT;
+                string d4 = Key4(jumpAnimDir);
+                if (t < jumpCrouch) slashFrame = 5;                                    // 下蹲蓄力
+                else if ((t -= jumpCrouch) < jumpAir)
+                {
+                    float u = t / jumpAir;
+                    if (u < 0.45f && (d4 == "e" || d4 == "w") && Has("run", d4)) { slashFrame = -1; HideHeld = true; }   // 上升：腿收起来
+                    else slashFrame = u < 0.45f ? 1 : u < 0.7f ? 2 : 3;                // 上升 / 最高点举起 / 往下劈
+                }
+                else
+                {
+                    t -= jumpAir; int i = 0;
+                    while (i < LandDur.Length && t >= LandDur[i]) { t -= LandDur[i]; i++; }
+                    if (i >= LandDur.Length) { jumpAnimT = -1f; slashT = -1f; slashFrame = 7; }   // 播完回到平常的动作
+                    else slashFrame = 4 + i;                                            // 落地蹲下、起身
+                }
+                sprite = slashFrame < 0 ? Frame("run", d4, 3) : anims[slashKey][slashFrame];
+            }
+            else if (lungeAnimT > 0f)
+            {
+                lungeAnimT -= Time.deltaTime;
+                string dd = Key4(lungeAnimDir);
+                float u = 1f - Mathf.Clamp01(lungeAnimT / Mathf.Max(0.0001f, lungeAnimTime));
+                sprite = Frame("dash", dd, u < 0.15f ? 0 : u < 0.5f ? 1 : u < 0.85f ? 2 : 3);
+            }
+            else if (dashing)
             {
                 string dd = Mathf.Abs(dashDir.x) >= Mathf.Abs(dashDir.y) ? (dashDir.x >= 0f ? "e" : "w") : (dashDir.y >= 0f ? "n" : "s");
                 float u = 1f - Mathf.Clamp01(dashT / Mathf.Max(0.0001f, dashTime));
                 int f = u < 0.15f ? 0 : u < 0.5f ? 1 : u < 0.85f ? 2 : 3;
                 sprite = Frame("dash", dd, f);
+            }
+            else if (Slashing && slashHold > 0f)
+            {
+                slashHold -= Time.deltaTime;                                       // 蓄力：停在举起来的那一帧
+                slashFrame = 1;
+                sprite = anims[slashKey][1];
             }
             else if (Slashing)
             {

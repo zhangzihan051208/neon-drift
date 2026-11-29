@@ -228,7 +228,16 @@ namespace NeonDrift
                 string load = "";
                 if (p != null) load = p.CanPickUp(def, out int nl) ? $"\nLoad after pickup {nl}/{p.Capacity}" : $"\nTOO HEAVY! {nl}/{p.Capacity} (G drop gun · X drop melee)";
                 return (price > 0 ? $"E  Buy {def.name} (₡{price})" : $"E  Pick up {def.name}")
-                       + $"\n{Weapons.Tag(def)} · {Weapons.CostText(def)}" + (string.IsNullOrEmpty(def.special) ? "" : $"\n{def.special}") + load;
+                       + $"\n{Weapons.Tag(def)} · {Weapons.CostText(def)}" + (string.IsNullOrEmpty(def.special) ? "" : $"\n{def.special}") + SkillLine + load;
+            }
+        }
+        /// <summary>提示里的一行武器技能：[C] 技能名：说明（拿在手上时按 C 放）。</summary>
+        string SkillLine
+        {
+            get
+            {
+                var sk = WeaponSkills.Of(def);
+                return sk == null ? "" : $"\n[C] {Loc.T(sk.name)}: {Loc.T(sk.desc)}";
             }
         }
         public Color LabelColor => Weapons.RarityColor[(int)def.rarity];

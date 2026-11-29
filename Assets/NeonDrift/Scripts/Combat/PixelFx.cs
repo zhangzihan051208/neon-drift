@@ -7,7 +7,7 @@ namespace NeonDrift
     /// 像素风格的战斗特效，全部用代码逐像素画（硬边、点采样、32 像素/单位，和场景同一个像素尺度）。
     /// 图都是白色和灰色，亮度就是强度；播放时用发光材质染成武器的颜色，所以同一个形状可以给不同武器用。
     /// 子弹：pistol 手枪 / rifle 步枪 / pellet 霰弹 / sniper 狙击 / mg 机枪 / grenade 榴弹 / flame 火焰 / bolt 电弧
-    /// 动画：Muzzle 枪口火光、Impact 命中、Explosion 爆炸、CleanSlash 刀光、Smash 砸地冲击波
+    /// 动画：Muzzle 枪口火光、Impact 命中、Explosion 爆炸、CleanSlash 刀光、Shockwave 砸地冲击波
     /// </summary>
     public static class PixelFx
     {
@@ -449,26 +449,244 @@ namespace NeonDrift
             return fr;
         });
 
-        /// <summary>砸地：贴着地面的扁圆冲击环，一圈圈扩大变稀，夹着飞起的碎块。</summary>
-        public static Sprite[] Smash(int r) => Cached("sm_" + r, () =>
+        /// <summary>冲击波的形状：环按角度的起伏、最后几帧断开的位置。地面层和立起来的墙用同一份，才对得上。</summary>
+        class ShockShape
         {
-            int w = r * 2 + 4, h = r + 4, mx = w / 2, my = h / 2; var fr = new Sprite[5];
-            var rng = new System.Random(r * 3);
-            for (int f = 0; f < 5; f++)
+            readonly float[] hp = new float[3], ha = new float[3], g0 = new float[5], gw = new float[5];
+            static readonly int[] hk = { 3, 5, 7 };
+            public ShockShape(int r)
             {
-                var c = new Canvas(w, h); float rr = r * (0.35f + f * 0.17f);
-                for (int y = 0; y < h; y++) for (int x = 0; x < w; x++)
+                var rng = new System.Random(r * 7);
+                for (int i = 0; i < 3; i++) { hp[i] = (float)rng.NextDouble() * 6.28f; ha[i] = 0.012f + (float)rng.NextDouble() * 0.016f; }
+                for (int i = 0; i < 5; i++) { g0[i] = (float)rng.NextDouble() * 6.28f; gw[i] = 0.25f + (float)rng.NextDouble() * 0.25f; }
+            }
+            public float Wob(float ang) { float v = 1f; for (int i = 0; i < 3; i++) v += ha[i] * Mathf.Sin(hk[i] * ang + hp[i]); return v; }
+            public bool InGap(float ang, float u)
+            {
+                for (int i = 0; i < 5; i++) if (Mathf.Repeat(ang - g0[i], 6.2832f) < gw[i] * (u - 0.45f) * 2.2f) return true;
+                return false;
+            }
+            /// <summary>第 f 帧（共 frames 帧）环的半径：先快后慢。</summary>
+            public static float Radius(int r, float u) => r * (0.16f + 0.84f * (1f - Mathf.Pow(1f - u, 2.2f)));
+        }
+
+        /// <summary>
+        /// 砸地冲击波的地面层（斜视角，竖向压一半），7 帧，r 是最终半径（像素）：
+        /// 第 0 帧中心一团白光 + 地面裂纹；之后一道厚的前沿往外推（先快后慢，外缘亮、里层灰），后面跟一道细的余波环；
+        /// 碎块沿地面抛出去再落下；最后前沿变薄、断成几截，环外一团团扬尘散掉。环不是正圆，按角度有一点起伏。
+        /// </summary>
+        public static Sprite[] Shockwave(int r) => Cached("sw_" + r, () =>
+        {
+            const int frames = 7;
+            int w = r * 2 + 12, h = r + 12, mx = w / 2, my = h / 2;
+            var shape = new ShockShape(r);
+            float Wob(float ang) => shape.Wob(ang);
+            bool InGap(float ang, float u) => shape.InGap(ang, u);
+            var rng = new System.Random(r * 7 + 1);
+            float Rnd(float a, float b) => a + (float)rng.NextDouble() * (b - a);
+            // 裂纹：7 道，从中心往外折几下
+            var cracks = new Vector2[7][];
+            for (int k = 0; k < 7; k++)
+            {
+                float a = k * 6.2832f / 7f + Rnd(-0.3f, 0.3f), len = r * Rnd(0.3f, 0.5f);
+                cracks[k] = new Vector2[5];
+                for (int j = 0; j < 5; j++) { float aa = a + Rnd(-0.3f, 0.3f); cracks[k][j] = j == 0 ? Vector2.zero : new Vector2(Mathf.Cos(aa) * len * j / 4f, Mathf.Sin(aa) * len * j / 4f * 0.5f); }
+            }
+            // 碎块：方向、距离、抛起的高度、大小
+            const int nDeb = 18; var da = new float[nDeb]; var dd = new float[nDeb]; var du = new float[nDeb]; var ds = new int[nDeb];
+            for (int i = 0; i < nDeb; i++) { da[i] = Rnd(0f, 6.28f); dd[i] = Rnd(0.5f, 1.2f); du[i] = Rnd(0.5f, 1.4f); ds[i] = rng.Next(3) == 0 ? 3 : 2; }
+            // 扬尘
+            const int nDust = 60; var sa = new float[nDust]; var so = new float[nDust];
+            for (int i = 0; i < nDust; i++) { sa[i] = Rnd(0f, 6.28f); so[i] = Rnd(-0.06f, 0.08f); }
+
+            var fr = new Sprite[frames];
+            for (int f = 0; f < frames; f++)
+            {
+                var c = new Canvas(w, h);
+                void Blk(int x, int y, int n, float v) { for (int i = 0; i < n; i++) for (int j = 0; j < n; j++) c.Set(x + i, y + j, v); }
+                float u = f / (frames - 1f);
+                float rr = ShockShape.Radius(r, u);                                     // 先快后慢
+                float th = Mathf.Max(1.2f, 4f * (1f - u) + 0.8f);                       // 前沿越往外越薄
+                float echo = rr * 0.72f;
+                for (int y = 0; y < h; y++)
+                    for (int x = 0; x < w; x++)
+                    {
+                        float dx = x - mx, dy = (y - my) * 2f, d = Mathf.Sqrt(dx * dx + dy * dy), ang = Mathf.Atan2(dy, dx);
+                        if (f == 0 && d < r * 0.24f) { c.Set(x, y, d < r * 0.13f ? 1f : 0.85f); continue; }
+                        float e = d - rr * Wob(ang);
+                        if (e >= -th && e <= th * 0.35f)
+                        {
+                            if (f >= 4 && InGap(ang, u)) continue;
+                            c.Set(x, y, e > -th * 0.45f && f < 4 ? 1f : 0.72f - 0.3f * u);
+                        }
+                        else if (f >= 1 && f <= 3 && Mathf.Abs(d - echo * Wob(ang + 1.3f)) <= 1f) c.Set(x, y, 0.6f);
+                    }
+                if (f <= 4)                                                              // 裂纹：中间两段粗，后面变暗
+                    foreach (var pts in cracks)
+                        for (int s2 = 0; s2 < pts.Length - 1; s2++)
+                        {
+                            Vector2 p0 = pts[s2], p1 = pts[s2 + 1];
+                            int n = Mathf.CeilToInt(Mathf.Max(Mathf.Abs(p1.x - p0.x), Mathf.Abs(p1.y - p0.y))) + 1;
+                            for (int i = 0; i <= n; i++)
+                            {
+                                Vector2 p = Vector2.Lerp(p0, p1, i / (float)n);
+                                Blk(mx + Mathf.RoundToInt(p.x), my + Mathf.RoundToInt(p.y), s2 < 2 ? 2 : 1, f < 2 ? 0.95f : 0.68f - 0.08f * f);
+                            }
+                        }
+                if (f >= 1 && f <= 5)                                                    // 碎块：沿地面抛出去，有高度弧线
+                    for (int i = 0; i < nDeb; i++)
+                    {
+                        float t = (f - 1) / 4f, d = r * dd[i] * (0.3f + 0.7f * t), hgt = r * 0.3f * du[i] * 4f * t * (1f - t);
+                        Blk(mx + Mathf.RoundToInt(Mathf.Cos(da[i]) * d), my + Mathf.RoundToInt(Mathf.Sin(da[i]) * d * 0.5f - hgt), ds[i], f < 3 ? 0.9f : 0.7f);
+                    }
+                if (f >= 3)                                                              // 扬尘：环外缘一团团 2×2 网点
+                    for (int i = 0; i < nDust; i++)
+                    {
+                        float d = rr * Wob(sa[i]) * (1f + so[i]) + 2f;
+                        int px = mx + Mathf.RoundToInt(Mathf.Cos(sa[i]) * d), py = my + Mathf.RoundToInt(Mathf.Sin(sa[i]) * d * 0.5f);
+                        if ((px / 2 + py / 2 + f) % 2 == 0) Blk(px, py, 2, 0.55f - 0.08f * (f - 3));
+                    }
+                fr[f] = c.ToSprite("shock" + f, new Vector2(0.5f, 0.5f));
+            }
+            return fr;
+        });
+
+        /// <summary>
+        /// 冲击波立起来的那一圈墙（7 帧，和地面层同一个形状）。front = true 画靠镜头的半圈，false 画远处的半圈：
+        /// 远处那半圈矮一点、暗一点（透视），近处的高、亮。墙是一圈竖直的「圆筒」：底边贴着地面的环，墙顶一道亮边，
+        /// 墙身半透明，左右两侧（切线方向）淡一点显得是圆的。刚砸下去墙最高，往外推的过程中矮下去、变成网点、断开。
+        /// 支点在地面环的中心。
+        /// </summary>
+        public static Sprite[] ShockWall(int r, bool front) => Cached((front ? "swf_" : "swb_") + r, () =>
+        {
+            const int frames = 7;
+            var shape = new ShockShape(r);
+            int hMax = Mathf.Max(5, Mathf.RoundToInt(r * 0.22f));
+            int w = r * 2 + 12, cy = r / 2 + 6, h = r + 12 + hMax + 4, mx = w / 2;
+            float hMul = front ? 1f : 0.75f, vMul = front ? 1f : 0.6f;
+            var fr = new Sprite[frames];
+            for (int f = 0; f < frames; f++)
+            {
+                var c = new Canvas(w, h);
+                float u = f / (frames - 1f);
+                if (f > 0)                                                               // 第 0 帧还没立起来
                 {
-                    float dx = x - mx, dy = (y - my) * 2f, d = Mathf.Sqrt(dx * dx + dy * dy);   // 斜视角：竖向压一半
-                    if (Mathf.Abs(d - rr) <= (f < 2 ? 1.6f : 1f) && (f < 3 || (x + y) % 2 == 0)) c.Set(x, y, f == 0 ? 1f : 0.85f - f * 0.12f);
-                    else if (f == 0 && d < rr) c.Set(x, y, 0.6f);
+                    float rr = ShockShape.Radius(r, u);
+                    int hh = Mathf.Max(1, Mathf.RoundToInt((hMax * Mathf.Pow(1f - u, 1.3f) + 1f) * hMul));
+                    int crest = f < 3 ? 2 : 1;
+                    for (int x = 0; x < w; x++)
+                    {
+                        float dx = x - mx;
+                        if (Mathf.Abs(dx) > rr * 1.06f) continue;
+                        float yo0 = Mathf.Sqrt(Mathf.Max(0f, rr * rr - dx * dx));
+                        float ang = Mathf.Atan2(front ? -yo0 : yo0, dx);
+                        float R = rr * shape.Wob(ang);
+                        if (Mathf.Abs(dx) > R) continue;
+                        if (f >= 4 && shape.InGap(ang, u)) continue;
+                        float yo = Mathf.Sqrt(R * R - dx * dx) * 0.5f;
+                        int baseY = Mathf.RoundToInt(front ? cy - yo : cy + yo);             // 纹理坐标 y 往上：远处的半圈在上面
+                        float edge = Mathf.Min(1f, (1f - Mathf.Abs(dx) / R) * 4f);
+                        for (int z = 0; z <= hh; z++)
+                        {
+                            float v;
+                            if (z >= hh - crest + 1) v = f < 4 ? 1f : 0.75f - 0.2f * u;       // 墙顶亮边
+                            else if (z == 0) v = 0.8f;                                       // 贴地的底边
+                            else
+                            {
+                                if (f >= 3 && (x / 2 + z / 2 + f) % 2 == 0) continue;        // 后几帧墙身变成 2×2 网点
+                                v = (0.42f - 0.18f * z / hh) * (0.75f + 0.25f * edge);
+                            }
+                            c.Set(x, baseY + z, v * vMul);
+                        }
+                    }
                 }
-                for (int k = 0; k < 6 - f; k++)                                      // 碎块
+                fr[f] = c.ToSprite("shockwall" + f, new Vector2(0.5f, cy / (float)h));
+            }
+            return fr;
+        });
+
+        /// <summary>
+        /// 放一个立体冲击波：地面层（裂纹、地上的环、碎块、扬尘）贴地画在最下面；远处半圈的墙也在人物后面；
+        /// 近处半圈的墙画在人物前面。rpx：最终半径（像素，PPU 32）。
+        /// </summary>
+        public static void PlayShockwave(Vector2 at, int rpx, Color color, float fps = 20f)
+        {
+            Play(Shockwave(rpx), at, 0f, color, fps, -29950);
+            Play(ShockWall(rpx, false), at, 0f, color, fps, -29940);
+            Play(ShockWall(rpx, true), at, 0f, color, fps, 5000);
+        }
+
+        /// <summary>
+        /// 直线刀光（拔刀突进、背刺）：一道两头尖、中间粗的细长刀痕，朝右画，支点在中间，4 帧：
+        /// 一下子划出来（亮白芯）→ 整道最亮 → 变细 → 碎成网点。len 长度、thick 最粗处的厚度（像素）。
+        /// </summary>
+        public static Sprite[] SlashLine(int len, int thick) => Cached("sl_" + len + "_" + thick, () =>
+        {
+            int w = len + 4, h = thick * 2 + 6, my = h / 2; var fr = new Sprite[4];
+            for (int f = 0; f < 4; f++)
+            {
+                var c = new Canvas(w, h);
+                float reach = f == 0 ? 0.7f : 1f;                                        // 第 0 帧还没划到头
+                float tk = thick * (f == 0 ? 0.8f : f == 1 ? 1f : f == 2 ? 0.55f : 0.4f);
+                for (int x = 0; x < w; x++)
                 {
-                    float a = (float)rng.NextDouble() * Mathf.PI * 2f; float rd = rr * (0.6f + (float)rng.NextDouble() * 0.5f);
-                    c.Set(mx + Mathf.RoundToInt(Mathf.Cos(a) * rd), my + Mathf.RoundToInt(Mathf.Sin(a) * rd * 0.5f) + 1, 0.7f);
+                    float t = (x - 2f) / len; if (t < 0f || t > reach) continue;
+                    float prof = Mathf.Sin(Mathf.PI * Mathf.Clamp01(t)) * (0.35f + 0.65f * t);   // 两头尖，偏向刀尖那头粗
+                    float half = tk * prof;
+                    float bend = Mathf.Sin(Mathf.PI * t) * thick * 0.6f;                       // 一点点弧度，不是死直线
+                    for (int y = 0; y < h; y++)
+                    {
+                        float e = Mathf.Abs(y - my - bend);
+                        if (e > half + 0.5f) continue;
+                        if (f == 3 && (x + y) % 2 == 0) continue;
+                        float v = e <= half * 0.4f ? 1f : 0.75f;
+                        if (f >= 2) v *= 0.85f;
+                        c.Set(x, y, v);
+                    }
                 }
-                fr[f] = c.ToSprite("smash" + f, new Vector2(0.5f, 0.5f));
+                fr[f] = c.ToSprite("slashline" + f, new Vector2(0.5f, 0.5f));
+            }
+            return fr;
+        });
+
+        /// <summary>
+        /// 弯月刀光（十字斩）：两头尖的月牙，朝右画、往上鼓，支点在月牙中间。外沿一道亮边，里面是颜色，靠内弧那一半是网点。
+        /// 5 帧：从左端扫出来（扫出来的那头是尖的）→ 整道 → 尾巴往刀尖收走、变细 → 只剩刀尖一点网点。
+        /// edge = true 只画外沿那道亮边（另外叠一层白色用）。len 弦长、thick 最厚处（像素）、sag 鼓出来多少（占弦长的比例）。
+        /// </summary>
+        public static Sprite[] Crescent(int len, int thick, float sag, bool edge) =>
+            Cached("cr_" + len + "_" + thick + "_" + Mathf.RoundToInt(sag * 100) + (edge ? "e" : ""), () =>
+        {
+            const int frames = 5;
+            float[] from = { 0f, 0f, 0f, 0.35f, 0.7f }, to = { 0.45f, 0.85f, 1f, 1f, 1f };
+            float s1 = sag * len, s2 = s1 - thick;
+            int pad = 3, w = len + pad * 2, h = Mathf.CeilToInt(s1) + pad * 2 + 2;
+            var fr = new Sprite[frames];
+            for (int f = 0; f < frames; f++)
+            {
+                var c = new Canvas(w, h);
+                for (int x = 0; x < w; x++)
+                {
+                    float t = (x - pad) / (float)len;
+                    if (t < 0f || t > 1f || t < from[f] || t > to[f]) continue;
+                    float k = 4f * t * (1f - t) * (1f + 0.35f * (t - 0.5f));                  // 刀尖那头略厚
+                    float yo = s1 * k, yi = s2 * k;
+                    if (f >= 3) yi += (yo - yi) * 0.4f;                                      // 收尾变细
+                    if (to[f] < 1f) yi = yo - (yo - yi) * Mathf.Clamp01((to[f] - t) / 0.12f);  // 正在扫出来的那头是尖的
+                    for (int y = 0; y < h; y++)
+                    {
+                        float yy = y - pad;
+                        if (yy < yi - 0.3f || yy > yo + 0.5f) continue;
+                        float d = yo - yy, v;                                                 // d：离外沿多远
+                        if (edge) { if (d >= 1.2f || f >= 3) continue; v = 1f; }
+                        else if (d < 1.2f) v = 1f;
+                        else if (d < (yo - yi) * 0.55f) v = 0.75f;
+                        else { if ((x + y) % 2 == 0) continue; v = 0.55f; }
+                        if (f == 4 && (x + y) % 2 == 1) continue;
+                        c.Set(x, y, v);
+                    }
+                }
+                fr[f] = c.ToSprite("crescent" + f, new Vector2(0.5f, (pad + s1 * 0.5f) / h));
             }
             return fr;
         });

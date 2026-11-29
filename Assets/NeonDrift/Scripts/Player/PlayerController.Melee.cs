@@ -21,14 +21,14 @@ namespace NeonDrift
                     break;
                 }
                 case "hammer":
-                    PixelFx.Play(PixelFx.Smash(Mathf.RoundToInt(rpx * 1.25f)), at, 0f, w.color, 20f, -29950);
+                    PixelFx.PlayShockwave(at, Mathf.RoundToInt(rpx * 1.25f), w.color, 20f);
                     PixelFx.Play(PixelFx.Puff(8), at + Vector2.up * 0.3f, 0f, new Color(0.5f, 0.46f, 0.42f, 0.6f), 10f, 4990);
                     Effects.Sparks(at, new Color(0.55f, 0.5f, 0.45f), 8, 5f);           // 飞起的碎石
                     Effects.Flash(at, w.color, 4.5f, 2f, 0.12f);
                     Effects.Splash(at, 16, 5f);
                     break;
                 default:
-                    PixelFx.Play(PixelFx.Smash(rpx), at, 0f, w.color, 22f, -29950);       // 贴着地面，在人物和物件下面
+                    PixelFx.PlayShockwave(at, rpx, w.color, 22f);       // 立体冲击波：地面层 + 前后两半圈墙
                     Effects.Flash(at, w.color, 3.5f, 1.6f, 0.1f);
                     Effects.Splash(at, 10, 4f);
                     break;
@@ -135,6 +135,7 @@ namespace NeonDrift
                 if (h.IsDead) kills++;
                 if (w.stunHit > 0f) e.Paralyze(w.stunHit);
                 if (burn > 0f) Burning.Apply(h, burn, w.color);
+                if (Time.time < venomUntil) Burning.Apply(h, 1.5f, Venom);       // 技能「毒牙」：刺中附带中毒
                 Protocols.OnMeleeHit(this, e);
                 switch (w.melee)
                 {
@@ -157,10 +158,15 @@ namespace NeonDrift
             return kills;
         }
 
-        /// <summary>扇形里的敌人子弹被劈碎 / 震碎（本命刀「无铭」会把子弹劈回去），劈到了闪一下白光。</summary>
+        // 劈子弹的限制：只劈正前方一个窄角里、离得最近的几颗。连着挥刀也挡不住侧面、背后和密集的弹幕，不能当全方位护盾用。
+        const float CutCone = 70f;          // 正前方 ±35°
+        const int CutMax = 2, CutMaxSignature = 3;
+
+        /// <summary>正前方窄角里最近的几颗敌人子弹被劈碎 / 震碎（本命刀「无铭」会把子弹劈回去），劈到了闪一下白光。</summary>
         void MeleeCutBullets(WeaponDef w, Vector2 chest, float range)
         {
-            int cut = Projectile.CutInArc(chest, AimDir, range + 0.5f, w.arc + 20f, Team.Player, reflect: w.melee == 1 && w.signature);
+            int cut = Projectile.CutInArc(chest, AimDir, range + 0.5f, CutCone, Team.Player, reflect: w.melee == 1 && w.signature,
+                                          max: w.signature ? CutMaxSignature : CutMax);
             if (cut <= 0) return;
             if (w.melee == 1) Effects.Flash(chest + AimDir, Color.white, 2.5f, 1.2f, 0.06f);
             else if (w.melee == 2) Effects.Flash(SmashPoint(range) + Vector2.up * 0.8f, Color.white, 2f, 1f, 0.05f);

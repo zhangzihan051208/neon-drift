@@ -44,14 +44,15 @@ namespace NeonDrift
         readonly List<Vector2> spikes = new List<Vector2>();
         readonly Dictionary<Enemy, float> next = new Dictionary<Enemy, float>();
 
-        public static void Spawn(Vector2 at, WeaponDef def, float dmg)
+        /// <param name="def">撒出它的那把武器；null 表示技能撒的，到时间直接消失、不留可以捡的。</param>
+        public static void Spawn(Vector2 at, WeaponDef def, float dmg, float life = 6f)
         {
             var parent = GameRoot.I != null && GameRoot.I.World != null && GameRoot.I.World.Current != null ? GameRoot.I.World.Current.transform : null;
             var go = new GameObject("铁蒺藜");
             go.transform.SetParent(parent, true);
             go.transform.position = at;
             var f = go.AddComponent<CaltropField>();
-            f.def = def; f.dmg = dmg;
+            f.def = def; f.dmg = dmg; f.life = life;
             var spr = PixelFx.Bullet("caltrop");
             for (int i = 0; i < 5; i++)
             {
@@ -68,7 +69,7 @@ namespace NeonDrift
             life -= Time.deltaTime;
             if (life <= 0f)
             {
-                ThrownItem.Spawn(transform.position, def, PixelFx.Bullet("caltrop")[0], Vector2.right, false);
+                if (def != null) ThrownItem.Spawn(transform.position, def, PixelFx.Bullet("caltrop")[0], Vector2.right, false);
                 Destroy(gameObject);
                 return;
             }

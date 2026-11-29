@@ -6,7 +6,7 @@ using UnityEngine.InputSystem;
 namespace NeonDrift
 {
     /// <summary>
-    /// 开始页面、暂停菜单、设置、操作说明（IMGUI，和灰盒 HUD 一套画法）。
+    /// 开始页面、暂停菜单、设置、操作说明（IMGUI，画法在 UiKit，和 HUD 一套）。
     /// 菜单打开时游戏时间停住（timeScale = 0），玩家输入被挡掉。
     /// 键盘：↑↓/WS 选择，←→/AD 调数值，Enter/空格/E 确认，Esc 返回；手柄：十字键/左摇杆、A 确认、B 返回、Start 暂停。鼠标可以直接点、拖滑块。
     /// </summary>
@@ -113,19 +113,28 @@ namespace NeonDrift
 #endif
         }
 
+        /// <summary>操作说明：{ 动作, 键鼠, 手柄 }；只有一项的是分组标题。键之间用空格分开，「/」是「或」。</summary>
         static readonly string[][] ControlRows =
         {
-            new[] { "Move", "WASD", "Left Stick" },
-            new[] { "Aim", "Mouse", "Right Stick" },
-            new[] { "Shoot", "Left Mouse", "RT" },
-            new[] { "Melee", "Right Mouse", "B" },
-            new[] { "Dash", "Space", "A" },
+            new[] { "Movement" },
+            new[] { "Move", "W A S D", "LS" },
+            new[] { "Sprint (hold)", "Shift", "LB" },
+            new[] { "Aim", "Mouse", "RS" },
+            new[] { "Dash (invulnerable)", "Space", "A" },
+            new[] { "Combat" },
+            new[] { "Shoot", "LMB", "RT" },
+            new[] { "Melee (blade stays in hand)", "RMB", "B" },
+            new[] { "Weapon Skill (weapon in hand)", "C", "RB" },
             new[] { "Reload", "R", "LT" },
-            new[] { "Swap Gun", "Q / Wheel", "Y" },
             new[] { "Hack", "F", "LB" },
-            new[] { "Interact", "E", "X" },
-            new[] { "Drop Gun / Melee", "G / X", "—" },
-            new[] { "Pause", "Esc", "Start" },
+            new[] { "Weapons" },
+            new[] { "Swap Gun", "Q / Wheel", "Y" },
+            new[] { "Interact / Pick up", "E", "X" },
+            new[] { "Drop Gun", "G", "D-Pad↓" },
+            new[] { "Drop Melee", "X", "D-Pad←" },
+            new[] { "System" },
+            new[] { "Pause / Menu", "Esc", "Start" },
+            new[] { "Debug: switch weapon", "1-9 / 0 / -", "" },
         };
 
         // ---------------------------------------------------------------- 输入
@@ -175,82 +184,89 @@ namespace NeonDrift
             wasBlocking = b;
         }
 
-        // ---------------------------------------------------------------- 画面
-        GUIStyle txt, head, small, val;
+        // ---------------------------------------------------------------- 画面（画法在 UiKit，和 HUD 一套）
+        GUIStyle head;
         Texture2D logoNeon, logoDrift;
-        static readonly Color Pink = new Color(1f, 0.24f, 0.55f), Amber = new Color(1f, 0.70f, 0.28f), Ink = new Color(0.86f, 0.83f, 0.80f);
-        static readonly Color Panel = new Color(0.04f, 0.03f, 0.05f, 0.88f), Dim = new Color(0.55f, 0.52f, 0.52f);
+        static readonly Color Pink = UiKit.Pink, Amber = UiKit.Amber, Ink = UiKit.Ink, Dim = UiKit.Dim;
 
         void OnGUI()
         {
             if (stack.Count == 0) return;
             GUI.depth = -100;
-            float s = Screen.height / 540f;
-            txt ??= new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleLeft };
-            head ??= new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
-            small ??= new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, wordWrap = true };
-            val ??= new GUIStyle(GUI.skin.label) { fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleRight };
-            txt.fontSize = Mathf.RoundToInt(14 * s); head.fontSize = Mathf.RoundToInt(20 * s);
-            small.fontSize = Mathf.RoundToInt(10 * s); val.fontSize = Mathf.RoundToInt(13 * s);
+            float s = UiKit.S;
+            head = UiKit.St(20, TextAnchor.MiddleCenter, true);
 
             if (OnTitle) DrawTitleBackdrop(s);
-            else Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0.02f, 0.01f, 0.03f, 0.62f));
+            else
+            {
+                Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0.02f, 0.01f, 0.03f, 0.68f));
+                for (float y = 0; y < Screen.height; y += 3 * s) Fill(new Rect(0, y, Screen.width, 1), new Color(0, 0, 0, 0.1f));   // 扫描线
+            }
 
             var items = Items();
             switch (Top)
             {
                 case Page.Title: DrawList(items, Screen.width * 0.5f - 110 * s, Screen.height * 0.58f, 220 * s, s, centered: true); break;
-                case Page.Pause: DrawPanel("PAUSED", items, 240 * s, s); break;
-                case Page.Settings: DrawPanel("SETTINGS", items, 380 * s, s); break;
+                case Page.Pause: DrawPanel("PAUSED", items, 250 * s, s); break;
+                case Page.Settings: DrawPanel("SETTINGS", items, 390 * s, s); break;
                 case Page.Controls: DrawControls(items, s); break;
             }
-            // 底部操作提示
-            Text(new Rect(0, Screen.height - 22 * s, Screen.width - 14 * s, 18 * s),
-                 Loc.T("↑↓ Select · ←→ Adjust · Enter Confirm · Esc Back"), new GUIStyle(small) { alignment = TextAnchor.MiddleRight }, Dim);
+            // 底部操作提示（最近摸的是手柄就显示手柄键）
+            var hints = UiKit.Pad
+                ? new[] { ("D-Pad", Loc.T("Select")), ("A", Loc.T("Confirm")), ("B", Loc.T("Back")) }
+                : new[] { ("↑ ↓", Loc.T("Select")), ("← →", Loc.T("Adjust")), ("Enter", Loc.T("Confirm")), ("Esc", Loc.T("Back")) };
+            UiKit.Hints(Screen.width - 14 * s, Screen.height - 26 * s, hints, 8);
         }
 
         void DrawPanel(string title, List<Item> items, float w, float s)
         {
-            float rowH = 26 * s, h = 60 * s + items.Count * rowH + 12 * s;
+            float rowH = 26 * s, h = 62 * s + items.Count * rowH + 12 * s;
             var r = new Rect(Screen.width / 2f - w / 2f, Screen.height / 2f - h / 2f, w, h);
-            Fill(r, Panel);
-            Frame(r, Amber * new Color(1, 1, 1, 0.5f), s);
-            Text(new Rect(r.x, r.y + 10 * s, r.width, 30 * s), Loc.T(title), head, Amber);
-            Fill(new Rect(r.x + 20 * s, r.y + 44 * s, r.width - 40 * s, 1 * s), new Color(1f, 0.7f, 0.28f, 0.35f));
-            DrawList(items, r.x + 20 * s, r.y + 52 * s, r.width - 40 * s, s, centered: false);
+            UiKit.Panel(r, new Color(Amber.r, Amber.g, Amber.b, 0.7f));
+            UiKit.Header(new Rect(r.x + 18 * s, r.y + 12 * s, r.width - 36 * s, 26 * s), Loc.T(title), Amber, 16);
+            Fill(new Rect(r.x + 18 * s, r.y + 44 * s, r.width - 36 * s, 1 * s), new Color(Amber.r, Amber.g, Amber.b, 0.3f));
+            DrawList(items, r.x + 18 * s, r.y + 52 * s, r.width - 36 * s, s, centered: false);
         }
 
         void DrawList(List<Item> items, float x, float y, float w, float s, bool centered)
         {
             float rowH = 26 * s;
             var e = Event.current;
+            var txt = UiKit.St(13, centered ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft, true);
+            var val = UiKit.St(12, TextAnchor.MiddleRight, true);
             for (int i = 0; i < items.Count; i++)
             {
                 var it = items[i];
-                var row = new Rect(x, y + i * rowH, w, rowH - 3 * s);
+                var row = new Rect(x, y + i * rowH, w, rowH - 4 * s);
                 bool hot = i == sel;
                 if (row.Contains(e.mousePosition) && (e.type == EventType.MouseMove || e.type == EventType.MouseDown)) { if (sel != i) sel = i; hot = true; }
                 if (hot)
                 {
-                    Fill(row, new Color(1f, 0.24f, 0.55f, 0.16f));
+                    Fill(row, new Color(Pink.r, Pink.g, Pink.b, 0.14f));
                     Fill(new Rect(row.x, row.y, 3 * s, row.height), Pink);
+                    Fill(new Rect(row.xMax - 3 * s, row.y, 3 * s, row.height), new Color(Pink.r, Pink.g, Pink.b, 0.5f));
                 }
                 string label = Loc.T(it.label());
-                var ls = new GUIStyle(txt) { alignment = centered ? TextAnchor.MiddleCenter : TextAnchor.MiddleLeft };
-                Text(new Rect(row.x + 12 * s, row.y, row.width - 24 * s, row.height), hot && centered ? $"›  {label}  ‹" : label, ls, hot ? Color.white : Ink);
+                UiKit.Text(new Rect(row.x + 12 * s, row.y, row.width - 24 * s, row.height), hot && centered ? $"›  {label}  ‹" : label, txt, hot ? Color.white : Ink);
                 if (it.slider != null)
                 {
-                    var bar = new Rect(row.x + row.width * 0.52f, row.y + row.height / 2f - 3 * s, row.width * 0.3f, 6 * s);
-                    Fill(bar, new Color(0.2f, 0.17f, 0.2f));
-                    Fill(new Rect(bar.x, bar.y, bar.width * it.slider(), bar.height), hot ? Pink : Amber);
-                    Fill(new Rect(bar.x + bar.width * it.slider() - 2 * s, bar.y - 3 * s, 4 * s, bar.height + 6 * s), Color.white);
-                    Text(new Rect(bar.xMax, row.y, row.xMax - bar.xMax - 8 * s, row.height), it.value(), val, Ink);
+                    // 数值条：10 小格，像电量格
+                    var bar = new Rect(row.x + row.width * 0.5f, row.y + row.height / 2f - 4 * s, row.width * 0.34f, 8 * s);
+                    float v = it.slider(), cw = (bar.width - 9 * 2 * s) / 10f;
+                    for (int k = 0; k < 10; k++)
+                    {
+                        var c = new Rect(bar.x + k * (cw + 2 * s), bar.y, cw, bar.height);
+                        float f = Mathf.Clamp01(v * 10f - k);
+                        Fill(c, new Color(0.18f, 0.14f, 0.17f));
+                        if (f > 0f) Fill(new Rect(c.x, c.y, c.width * f, c.height), hot ? Pink : Amber);
+                    }
+                    UiKit.Text(new Rect(bar.xMax, row.y, row.xMax - bar.xMax - 8 * s, row.height), it.value(), val, Ink);
                     var hit = new Rect(bar.x - 6 * s, row.y, bar.width + 12 * s, row.height);
                     if ((e.type == EventType.MouseDown || e.type == EventType.MouseDrag) && e.button == 0 && hit.Contains(e.mousePosition))
                     { it.setSlider((e.mousePosition.x - bar.x) / bar.width); e.Use(); }
                 }
                 else if (it.value != null)
-                    Text(new Rect(row.x, row.y, row.width - 10 * s, row.height), "‹ " + Loc.T(it.value()) + " ›", val, hot ? Pink : Amber);
+                    UiKit.Text(new Rect(row.x, row.y, row.width - 10 * s, row.height), "‹ " + Loc.T(it.value()) + " ›", val, hot ? Pink : Amber);
                 if (e.type == EventType.MouseDown && e.button == 0 && row.Contains(e.mousePosition))
                 {
                     sel = i;
@@ -264,24 +280,36 @@ namespace NeonDrift
 
         void DrawControls(List<Item> items, float s)
         {
-            float w = 460 * s, rowH = 20 * s, h = 70 * s + ControlRows.Length * rowH + 40 * s;
+            float rowH = 17 * s, w = 560 * s;
+            float h = 64 * s + ControlRows.Length * rowH + 44 * s;
             var r = new Rect(Screen.width / 2f - w / 2f, Screen.height / 2f - h / 2f, w, h);
-            Fill(r, Panel); Frame(r, Amber * new Color(1, 1, 1, 0.5f), s);
-            Text(new Rect(r.x, r.y + 10 * s, r.width, 30 * s), Loc.T("CONTROLS"), head, Amber);
-            var cs = new GUIStyle(txt) { fontSize = Mathf.RoundToInt(12 * s) };
-            float y = r.y + 48 * s;
-            Text(new Rect(r.x + 24 * s, y, 180 * s, rowH), "", cs, Dim);
-            Text(new Rect(r.x + 200 * s, y, 130 * s, rowH), Loc.T("Keyboard & Mouse"), cs, Dim);
-            Text(new Rect(r.x + 330 * s, y, 120 * s, rowH), Loc.T("Gamepad"), cs, Dim);
-            y += rowH;
+            UiKit.Panel(r, new Color(Amber.r, Amber.g, Amber.b, 0.7f));
+            UiKit.Header(new Rect(r.x + 18 * s, r.y + 12 * s, 260 * s, 26 * s), Loc.T("CONTROLS"), Amber, 16);
+            float cAct = r.x + 30 * s, cKb = r.x + 250 * s, cPad = r.x + 420 * s;
+            var colSt = UiKit.St(8, TextAnchor.MiddleLeft, true);
+            UiKit.Text(new Rect(cKb, r.y + 18 * s, 160 * s, 16 * s), Loc.T("Keyboard & Mouse"), colSt, Dim);
+            UiKit.Text(new Rect(cPad, r.y + 18 * s, 120 * s, 16 * s), Loc.T("Gamepad"), colSt, Dim);
+            Fill(new Rect(r.x + 18 * s, r.y + 44 * s, r.width - 36 * s, 1 * s), new Color(Amber.r, Amber.g, Amber.b, 0.3f));
+
+            float y = r.y + 52 * s;
+            GUIStyle act = UiKit.St(9.5f), sec = UiKit.St(8, TextAnchor.MiddleLeft, true);
             foreach (var row in ControlRows)
             {
-                Text(new Rect(r.x + 24 * s, y, 180 * s, rowH), Loc.T(row[0]), cs, Ink);
-                Text(new Rect(r.x + 200 * s, y, 130 * s, rowH), Loc.T(row[1]), cs, Amber);
-                Text(new Rect(r.x + 330 * s, y, 120 * s, rowH), row[2], cs, Amber);
+                if (row.Length == 1)                                   // 分组标题
+                {
+                    Fill(new Rect(r.x + 18 * s, y + rowH / 2f - 1 * s, 6 * s, 2 * s), Pink);
+                    UiKit.Text(new Rect(r.x + 28 * s, y, 200 * s, rowH), Loc.T(row[0]).ToUpperInvariant(), sec, Pink);
+                }
+                else
+                {
+                    bool skill = row[1] == "C";                          // 技能这一行亮一点
+                    UiKit.Text(new Rect(cAct, y, 215 * s, rowH), Loc.T(row[0]), act, skill ? Color.white : Ink);
+                    UiKit.Keys(cKb, y + 1 * s, row[1], Amber, 8);
+                    if (row[2].Length > 0) UiKit.Keys(cPad, y + 1 * s, row[2], Amber, 8);
+                }
                 y += rowH;
             }
-            DrawList(items, r.x + 20 * s, r.yMax - 34 * s, r.width - 40 * s, s, centered: true);
+            DrawList(items, r.x + 18 * s, r.yMax - 36 * s, r.width - 36 * s, s, centered: true);
         }
 
         // ---------------------------------------------------------------- 开始页面
@@ -320,8 +348,8 @@ namespace NeonDrift
             // 中文名 + 副标题
             var cn = new GUIStyle(head) { fontSize = Mathf.RoundToInt(22 * s) };
             Text(new Rect(0, ly + logoNeon.height * px + 14 * s, W, 30 * s), "霓  虹  漂  流", cn, new Color(1f, 0.86f, 0.9f, 0.85f * a));
-            Text(new Rect(0, ly + logoNeon.height * px + 44 * s, W, 20 * s), Loc.T("A cyberpunk roguelike. It never stops raining in the Flooded District."), small, new Color(0.8f, 0.74f, 0.78f, 0.8f * a));
-            Text(new Rect(14 * s, H - 22 * s, 300 * s, 18 * s), "Demo build · v0.1", new GUIStyle(small) { alignment = TextAnchor.MiddleLeft }, Dim);
+            Text(new Rect(0, ly + logoNeon.height * px + 44 * s, W, 20 * s), Loc.T("A cyberpunk roguelike. It never stops raining in the Flooded District."), UiKit.St(10, TextAnchor.MiddleCenter, false, true), new Color(0.8f, 0.74f, 0.78f, 0.8f * a));
+            Text(new Rect(14 * s, H - 22 * s, 300 * s, 18 * s), "Demo build · v0.1", UiKit.St(8), Dim);
         }
 
         /// <summary>把一个词画成 5×7 像素字的贴图（每个笔画格 1 像素，用 Point 采样放大）。</summary>
@@ -361,12 +389,6 @@ namespace NeonDrift
 
         // ---------------------------------------------------------------- 小工具
         static void Fill(Rect r, Color c) { var o = GUI.color; GUI.color = c; GUI.DrawTexture(r, Texture2D.whiteTexture); GUI.color = o; }
-        static void Frame(Rect r, Color c, float s)
-        {
-            float t = Mathf.Max(1f, s);
-            Fill(new Rect(r.x, r.y, r.width, t), c); Fill(new Rect(r.x, r.yMax - t, r.width, t), c);
-            Fill(new Rect(r.x, r.y, t, r.height), c); Fill(new Rect(r.xMax - t, r.y, t, r.height), c);
-        }
         static void Text(Rect r, string text, GUIStyle st, Color c)
         {
             var o = st.normal.textColor; st.normal.textColor = c; GUI.Label(r, text, st); st.normal.textColor = o;

@@ -62,7 +62,7 @@ namespace NeonDrift
         /// <summary>开局的操作提示（从开始页面进游戏时也再显示一次）。</summary>
         public void ShowIntro()
         {
-            GreyboxHUD.Message("WASD move · LMB shoot · RMB melee · Space dash · R reload · Q swap · F hack · E interact\nAmmo is scarce: melee kills give bullets back", 5f);
+            GreyboxHUD.Message("WASD move · LMB shoot · RMB melee · C weapon skill · Space dash · R reload · Q swap · F hack · E interact\nEsc: pause & full controls · Ammo is scarce: melee kills give bullets back", 6f);
         }
 
         /// <summary>玩家走进一个街区时由街区调用。</summary>
@@ -163,11 +163,20 @@ namespace NeonDrift
 
         // ---------------------------------------------------------------- 顿帧
         Coroutine stopCo;
+        float stopEnd, slowEnd;                                 // 正在放的顿帧 / 慢动作什么时候结束（真实时间）
 
+        /// <summary>
+        /// 顿帧。同一瞬间好几处都要顿（技能打中 + 暴击 + 敌人死）时取最长的那个，不会被后来的短顿帧缩短；
+        /// 慢动作（清场、完美闪避）正在放时不顿，免得把慢动作顶掉。
+        /// </summary>
         public static void Hitstop(float seconds)
         {
             if (I == null) return;
+            float now = Time.unscaledTime;
+            if (now < I.slowEnd) return;
+            if (I.stopCo != null && I.stopEnd >= now + seconds) return;
             if (I.stopCo != null) I.StopCoroutine(I.stopCo);
+            I.stopEnd = now + seconds;
             I.stopCo = I.StartCoroutine(I.DoHitstop(seconds));
         }
 
@@ -176,6 +185,7 @@ namespace NeonDrift
         {
             if (I == null) return;
             if (I.stopCo != null) I.StopCoroutine(I.stopCo);
+            I.slowEnd = Time.unscaledTime + seconds; I.stopEnd = 0f;
             I.stopCo = I.StartCoroutine(I.DoSlow(seconds, scale));
         }
 

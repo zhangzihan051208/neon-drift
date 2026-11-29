@@ -74,6 +74,10 @@ namespace NeonDrift
         bool iaiReady;
         public int ActiveSlot { get; private set; }
         public WeaponDef Weapon => Slots[ActiveSlot] ?? Slots[1 - ActiveSlot];
+        /// <summary>近战武器现在拿在手上：右键挥过之后刀一直留在手上，开枪、换枪时才换回枪。</summary>
+        bool handMelee;
+        /// <summary>手上这把武器（技能键放的就是它的技能）。</summary>
+        public WeaponDef InHand => handMelee && MeleeWeapon != null ? MeleeWeapon : Weapon;
         public int credits;                              // 信用点
         // 爬梯子转场时由 GameRoot 接管：不读输入，只按 ClimbMove 播走路动画
         [System.NonSerialized] public bool Frozen;
@@ -91,8 +95,9 @@ namespace NeonDrift
         float Cat(string id, string cat, float per, WeaponDef w = null) => (w ?? Weapon).category == cat ? Mathf.Pow(per, N(id)) : 1f;
         float fireMul => Pow(1.2f, "overclock");
         float dmgMul => Pow(1.25f, "breach");
-        public float RateOf(WeaponDef w) => w.fireRate * fireMul * (Time.time < pdUntil ? 1.25f : 1f) * (Time.time < critBoostUntil ? 1f + 0.3f * N("afterglow") : 1f)
-                                            * Cat("quickdraw", "手枪", 1.4f, w) * Cat("beltfeed", "机枪", 1.15f, w) * Cat("servo", "钝器", 1.2f, w);
+        public float RateOf(WeaponDef w) => Weapons.BaseRate(w) * fireMul * (Time.time < pdUntil ? 1.25f : 1f) * (Time.time < critBoostUntil ? 1f + 0.3f * N("afterglow") : 1f)
+                                            * Cat("quickdraw", "手枪", 1.4f, w) * Cat("beltfeed", "机枪", 1.15f, w) * Cat("servo", "钝器", 1.2f, w)
+                                            * (w == skillRateW && Time.time < skillRateUntil ? skillRateMul : 1f);
         public float DamageOf(WeaponDef w) => w.damage * dmgMul * Cat("quickdraw", "手枪", 1.2f, w) * Cat("stabilizer", "自动步枪", 1.2f, w)
                                               * Cat("falcon", "狙击步枪", 1.5f, w) * Cat("tiblade", "刀", 1.3f, w) * Cat("servo", "钝器", 1.4f, w)
                                               * (Armor >= MaxArmor ? Pow(1.2f, "bulwark") : 1f) * (w.melee > 0 ? Pow(1.25f, "closeq") : 1f) * Cat("pierce", "长柄", 1.3f, w)
@@ -253,6 +258,7 @@ namespace NeonDrift
                 }
             }
             else ghostT = 0f;
+            TickSkills();
             recoil = Mathf.MoveTowards(recoil, 0f, Time.deltaTime * 1.8f);
             // 湿地上走路溅起一点水
             if (move.sqrMagnitude > 0.01f && !IsDashing)
@@ -315,6 +321,7 @@ namespace NeonDrift
             // 开枪时不能跑：按住射击、或者刚开过枪的 0.35 秒内，按着 Shift 也只是走
             bool meleeIn = (ms != null && ms.rightButton.isPressed) || (gp != null && gp.buttonEast.isPressed);
             if (fire || meleeIn || Time.time - lastShotTime < 0.35f) sprintHeld = false;
+            if (fire) handMelee = false;                                  // 开枪：手上换回枪
             if (fire && fireCd <= 0f && !IsDashing && !Reloading)
             {
                 if (Weapon.melee > 0) Melee(Weapon);
@@ -322,7 +329,10 @@ namespace NeonDrift
                 else if (energy >= energyCost) Shoot();
                 else NoEnergy();
             }
+            if (meleeIn && MeleeWeapon != null) handMelee = true;          // 右键：近战武器拿到手上
             if (meleeIn && meleeCd <= 0f && !IsDashing && MeleeWeapon != null) Melee(MeleeWeapon);
+            // 武器技能：C / 手柄 RB，放手上这把武器的技能（手上是枪就放枪的，刚挥过近战就放近战的）
+            if ((kb != null && kb.cKey.wasPressedThisFrame) || (gp != null && gp.rightShoulder.wasPressedThisFrame)) TryWeaponSkill(InHand);
             bool reloadIn = (kb != null && kb.rKey.wasPressedThisFrame) || (gp != null && gp.leftTrigger.wasPressedThisFrame);
             if (reloadIn) StartReload();
             if ((kb != null && kb.gKey.wasPressedThisFrame) || (gp != null && gp.dpad.down.wasPressedThisFrame)) DropGun();
@@ -331,7 +341,7 @@ namespace NeonDrift
             // 换武器
             bool swap = (kb != null && kb.qKey.wasPressedThisFrame) || (gp != null && gp.buttonNorth.wasPressedThisFrame)
                         || (ms != null && Mathf.Abs(ms.scroll.ReadValue().y) > 0.1f);
-            if (swap) SwapWeapon();
+            if (swap) { SwapWeapon(); handMelee = false; }
 
             // 调试：数字键 1–9 对应九类武器，同一个键连按会在这一类里按稀有度轮换，换掉手里这把
             if (kb != null)
@@ -344,6 +354,7 @@ namespace NeonDrift
                     bool isMelee = list[0].melee > 0;
                     int cur = list.IndexOf(isMelee ? MeleeWeapon : Weapon);
                     var pick = list[(cur + 1) % list.Count];
+                    handMelee = isMelee;
                     if (isMelee) MeleeWeapon = pick; else { Slots[ActiveSlot] = pick; SetAmmo(pick, MagSize(pick)); reserve[pick] = MagSize(pick) * 2; reloadT = 0f; }
                     fireCd = 0.15f;
                     GreyboxHUD.Message($"{k + 1}  {Weapons.Tag(pick)} · {pick.name}\n{pick.special}", 1.8f);
@@ -352,7 +363,7 @@ namespace NeonDrift
             // 闪移
             bool dash = (kb != null && kb.spaceKey.wasPressedThisFrame) || (gp != null && gp.buttonSouth.wasPressedThisFrame);
             if (dash) dashBuf = 0.15f;                    // 提前一点按也算：冷却一好马上闪
-            if (dashBuf > 0f && dashCd <= 0f && !IsDashing) { dashBuf = 0f; StartDash(); }
+            if (dashBuf > 0f && dashCd <= 0f && !IsDashing && !jumping) { dashBuf = 0f; StartDash(); }
         }
 
         void StartDash()
@@ -384,6 +395,7 @@ namespace NeonDrift
                 }
                 return;
             }
+            if (FixedLunge()) return;                              // 武器技能的突进
             float speed = sprintHeld && move.sqrMagnitude > 0.01f ? sprintSpeed : moveSpeed;
             float acc = stunT > 0f ? 25f : acceleration;          // 硬直时减速慢一点，被打得往后滑一小段
             rb.linearVelocity = Vector2.MoveTowards(rb.linearVelocity, new Vector2(move.x, move.y * verticalScale) * speed, acc * Time.fixedDeltaTime);
@@ -391,8 +403,8 @@ namespace NeonDrift
 
         void UpdateFacingVisuals()
         {
-            // 最近 0.35 秒内开过枪：朝向跟瞄准走；否则跟移动方向走（元气骑士式）
-            Vector2 f = Time.time - lastShotTime < 0.35f || move.sqrMagnitude < 0.01f ? AimDir : move;
+            // 最近 0.35 秒内开过枪：朝向跟瞄准走；否则跟移动方向走（元气骑士式）。LookDir 平时就是瞄准方向，技能转圈时由技能接管
+            Vector2 f = Time.time - lastShotTime < 0.35f || move.sqrMagnitude < 0.01f ? LookDir : move;
             Facing = Mathf.Abs(f.x) > Mathf.Abs(f.y) ? (f.x > 0 ? Dir.Right : Dir.Left) : (f.y > 0 ? Dir.Up : Dir.Down);
 
             // 像素外观自己表示朝向。动作图没加载到时，仍用青色面罩。
@@ -408,16 +420,16 @@ namespace NeonDrift
             }
 
             // 枪 360° 指向瞄准方向；朝上时画在身体后面
-            float ang = Mathf.Atan2(AimDir.y, AimDir.x) * Mathf.Rad2Deg;
+            float ang = Mathf.Atan2(LookDir.y, LookDir.x) * Mathf.Rad2Deg;
             gun.localRotation = Quaternion.Euler(0, 0, ang);
-            gun.localPosition = new Vector2(0f, 2.15f) + AimDir * (0.45f - recoil);      // 开枪后枪往回顶一下
+            gun.localPosition = new Vector2(0f, 2.15f) + LookDir * (0.45f - recoil);      // 开枪后枪往回顶一下
             var gsr = gun.GetComponent<SpriteRenderer>();
             gsr.sortingOrder = Facing == Dir.Up ? -2 : 2;
-            gsr.flipY = AimDir.x < 0f;
+            gsr.flipY = LookDir.x < 0f;
 
-            visual?.SetAim(AimDir);
+            visual?.SetAim(LookDir);
             visual?.SetMove(move);
-            if (visual != null) visual.Pose = ZeroVisual.PoseOf(meleeVisT > 0f ? meleeVisW : Weapon, meleeVisT > 0f);
+            if (visual != null) visual.Pose = ZeroVisual.PoseOf(meleeVisT > 0f ? meleeVisW : InHand, meleeVisT > 0f || InHand != Weapon);
             visual?.Tick(Facing, move.sqrMagnitude > 0.01f, sprintHeld && move.sqrMagnitude > 0.01f,
                 IsDashing, dashDir, dashT, dashTime, shotVisual);
             shotVisual = false;

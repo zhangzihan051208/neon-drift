@@ -12,14 +12,15 @@ namespace NeonDrift
             var w = Weapon;
             fireCd = 1f / fireRate;
             energy = Mathf.Max(0f, energy - energyCost);
-            if (!w.thrown) SetAmmo(w, Ammo(w) - 1);
+            if (!w.thrown && Time.time >= freeAmmoUntil) SetAmmo(w, Ammo(w) - 1);   // 技能「泼水扫射」期间不耗子弹
             lastShotTime = Time.time;
             Vector2 muzzle = Muzzle();
             float ang = Mathf.Atan2(AimDir.y, AimDir.x) * Mathf.Rad2Deg;
             // 增益改写的弹道参数
             int pellets = w.pellets + (w.category == "霰弹枪" ? 3 * N("slugs") : 0);
-            float spread = w.spread * Cat("stabilizer", "自动步枪", 0.4f);
-            float life = w.life * Cat("slugs", "霰弹枪", 1.25f);
+            float spread = w.spread * Cat("stabilizer", "自动步枪", 0.4f) * (pellets > 1 || w.thrown ? 1f : Weapons.SpreadMul);
+            float speedMul = w.thrown ? 1f : Weapons.BulletSpeedMul;           // 子弹更快，飞行时间相应缩短，射程不变
+            float life = w.life * Cat("slugs", "霰弹枪", 1.25f) / speedMul;
             int pierce = w.pierce + (w.category == "狙击步枪" ? 2 * N("falcon") : 0);
             float explode = w.explode * Cat("highex", "爆炸武器", 1.4f);
             float explodeDmg = w.explodeDamage * dmgMul * Cat("highex", "爆炸武器", 1.4f);
@@ -33,7 +34,7 @@ namespace NeonDrift
             {
                 float a = pellets > 1 ? Mathf.Lerp(-spread, spread, (i + Random.value * 0.6f) / pellets) : Random.Range(-spread, spread);
                 Vector2 d = Quaternion.Euler(0, 0, a) * AimDir;
-                float spd = w.speed * (pellets > 1 ? Random.Range(0.85f, 1.1f) : 1f);
+                float spd = w.speed * speedMul * (pellets > 1 ? Random.Range(0.85f, 1.1f) : 1f);
                 var pr = Projectile.Spawn(muzzle, d, Team.Player, spd, bulletDamage, bulletBounces, w.color, w.bullet, w.radius, life, w.trail,
                                  pierce, explode, explodeDmg);
                 pr.homing = w.homing + 90f * N("seeker"); pr.chain = chain; pr.burn = BurnDps(w); pr.weapon = w;

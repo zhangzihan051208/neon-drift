@@ -13,7 +13,7 @@ namespace NeonDrift
         static readonly List<Projectile> all = new List<Projectile>();
 
         /// <summary>子弹画出来放大几倍（只是外观，判定半径不变）。投掷的冷兵器不放大：落地后变成地上的那把，大小要对得上。</summary>
-        public const float VisualScale = 1.5f;
+        public const float VisualScale = 3f;
         static bool IsThrownKind(string k) => k == "knife" || k == "shuriken" || k == "chakram" || k == "javelin" || k == "caltrop";
         float visScale = 1f;
 
@@ -23,6 +23,7 @@ namespace NeonDrift
         public int chain;         // 命中后电弧跳几个敌人
         public float burn;        // 点燃：每秒伤害
         [System.NonSerialized] public WeaponDef weapon;  // 玩家的子弹：哪把枪打的（命中时按这把枪的暴击率判定暴击）
+        [System.NonSerialized] public bool skill;        // 武器技能打出来的：命中按暴击的手感来（HitFeel.SkillLanded）
         Vector2 dir;
         float speed, damage, life, maxLife, radius, explode, explodeDamage;
         int bounces, pierce;
@@ -92,15 +93,23 @@ namespace NeonDrift
         }
 
         /// <summary>刀劈子弹：扇形范围内不属于 owner 的子弹全部劈碎。返回劈掉了几颗。</summary>
-        public static int CutInArc(Vector2 center, Vector2 facing, float range, float arcDeg, Team owner, bool reflect = false)
+        /// <summary>
+        /// 近战劈子弹：扇形里离得最近的 max 颗敌人子弹被劈碎（reflect：原路弹回去）。返回劈掉几颗。
+        /// </summary>
+        public static int CutInArc(Vector2 center, Vector2 facing, float range, float arcDeg, Team owner, bool reflect = false, int max = int.MaxValue)
         {
-            int n = 0;
-            for (int i = all.Count - 1; i >= 0; i--)
+            var hits = new List<Projectile>();
+            foreach (var q in all)
             {
-                var p = all[i];
-                if (p == null || p.team == owner) continue;
-                Vector2 d = (Vector2)p.transform.position - center;
-                if (d.magnitude > range || Vector2.Angle(facing, d) > arcDeg * 0.5f) continue;
+                if (q == null || q.team == owner) continue;
+                Vector2 dq = (Vector2)q.transform.position - center;
+                if (dq.magnitude <= range && Vector2.Angle(facing, dq) <= arcDeg * 0.5f) hits.Add(q);
+            }
+            hits.Sort((x, y) => ((Vector2)x.transform.position - center).sqrMagnitude.CompareTo(((Vector2)y.transform.position - center).sqrMagnitude));
+            int n = 0;
+            foreach (var p in hits)
+            {
+                if (n >= max) break;
                 PixelFx.Play(PixelFx.Impact(4), p.transform.position, 0f, Color.white, 24f);
                 if (reflect)                                                                     // 无铭：把劈掉的子弹原路弹回去
                 {
@@ -174,7 +183,12 @@ namespace NeonDrift
                             HitFx(hit.point);
                             Effects.Flash(hit.point, color, kind == "rail" ? 3.5f : 2.2f, 1.2f, 0.07f);
                         }
-                        if (team == Team.Player) HitFeel.BulletHit(kind, dir);                     // 震屏；重武器加停顿和镜头顶
+                        if (skill && team == Team.Player)                                          // 技能子弹：暴击手感
+                        {
+                            if (!isCrit) HitFeel.SkillHitMark(hit.point, color);
+                            HitFeel.SkillLanded(hit.point, dir, 1, kind == "sniper" || kind == "rail" || kind == "slug" || kind == "javelin" ? 0.7f : 0.3f);
+                        }
+                        else if (team == Team.Player) HitFeel.BulletHit(kind, dir);                // 震屏；重武器加停顿和镜头顶
                     }
                     if (pierce > 0) { pierce--; hitOnce.Add(h); continue; }               // 穿透：继续飞
                     Finish(hit.point - dir * 0.2f, false);
@@ -343,14 +357,17 @@ namespace NeonDrift
             Effects.Sparks(at, color, 10, 6f);
             CameraRig.Shake(0.25f);
             GameRoot.Hitstop(0.04f);
+            int hits = 0;
             foreach (var c in Physics2D.OverlapCircleAll(at, explode))
             {
                 var h = c.GetComponentInParent<Health>();
                 if (h == null || h.team == team || h.IsDead) continue;
                 if (!hitOnce.Add(h)) continue;
                 Vector2 d = (Vector2)h.transform.position - at;
-                h.Damage(explodeDamage, d.sqrMagnitude > 0.001f ? d.normalized : dir, DamageKind.Explosion);
+                if (h.Damage(explodeDamage, d.sqrMagnitude > 0.001f ? d.normalized : dir, DamageKind.Explosion) && skill)
+                { hits++; HitFeel.SkillHitMark((Vector2)h.transform.position + Vector2.up * 0.7f, color); }
             }
+            if (skill) HitFeel.SkillLanded(at, dir, hits, 0.9f);                                   // 技能的爆炸：暴击手感
         }
     }
 
