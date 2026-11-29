@@ -4,22 +4,105 @@ using UnityEngine.InputSystem;
 namespace NeonDrift
 {
     /// <summary>
-    /// 打击手感：敌人挨打时的统一反馈，子弹和近战都走这里（挂在 Enemy 的受伤事件上）。
-    ///   1. 身体「挨一下」：顺着受击方向被压扁一点、往后让一两个像素，0.14 秒弹回来（卡肉停顿时会停在压扁的那一帧）；
-    ///   2. 顺着受击方向喷出几颗火花，颜色是白色混一点敌人的颜色；
-    ///   3. 手柄短震一下（有手柄才震）。
-    /// 白闪、击退、硬直、受击音效原来就有，这里不重复。
+    /// 打击手感：所有「打中了」「被打死了」的反馈都在这里，调手感只改这一个文件。
+    /// 参考：Nuclear Throne（后坐、停顿、痕迹）、Hollow Knight（近战反推）、Hades（清场慢动作）、Enter the Gungeon（材质区分）。
+    ///
+    ///   敌人挨打    EnemyHit    身体形变、顺向火花、手柄震动；金属敌人「铛」+ 橙火花，其他溅油
+    ///   敌人死亡    EnemyDied   爆开、残骸、音效、震屏、停顿；清场最后一击加慢动作
+    ///   近战挥完    MeleeSwing  震屏、卡肉停顿、镜头顶、命中音效；返回零自己被反推的速度
+    ///   子弹命中    BulletHit   震屏；重武器（狙击 / 磁轨 / 独头弹）加短停顿和镜头顶
+    ///   开枪后坐    GunPush     重武器把零往后推的速度
+    ///
+    /// 白闪（Health）、击退和硬直（Enemy）、命中特效（PixelFx）各在自己的地方，这里不重复。
     /// </summary>
     public static class HitFeel
     {
-        public static void EnemyHit(Enemy e, HitPunch punch, float amount, float maxHp, Vector2 dir, Vector2 center, float halfWidth, Color body)
+        // ---------------------------------------------------------------- 参数表
+
+        /// <summary>近战命中的手感，按近战类型（WeaponDef.melee：1 刀 / 2 钝器 / 3 突刺）。</summary>
+        struct MeleeFeel
+        {
+            public float hitShake;      // 打中时震屏是武器 shake 的几倍
+            public float hitStop;       // 打中时的停顿（秒）
+            public float missStop;      // 没打中时的停顿（钝器砸地也要顿一下）
+            public float kick;          // 打中时镜头顺着攻击方向顶多远（世界单位）
+            public float pushBack;      // 打中时零自己被反推的速度（突刺本来就往前冲，不推）
+            public string sound;
+        }
+        static readonly MeleeFeel Slash  = new MeleeFeel { hitShake = 2f, hitStop = 0.045f, missStop = 0f,     kick = 0.08f, pushBack = 2.2f, sound = "melee_hit" };
+        static readonly MeleeFeel Blunt  = new MeleeFeel { hitShake = 1f, hitStop = 0.07f,  missStop = 0.025f, kick = 0.12f, pushBack = 4.5f, sound = "blunt_hit" };
+        static readonly MeleeFeel Thrust = new MeleeFeel { hitShake = 2f, hitStop = 0.05f,  missStop = 0f,     kick = 0.09f, pushBack = 0f,   sound = "melee_hit" };
+        static MeleeFeel MeleeOf(int kind) => kind == 2 ? Blunt : kind == 3 ? Thrust : Slash;
+
+        const float HeavyGunShake = 0.07f;      // 武器 shake ≥ 这个值算重武器：开枪有后坐
+        const float GunPushPerShake = 40f, GunPushMax = 6f;
+        static readonly Color MetalSpark = new Color(1f, 0.75f, 0.38f);
+
+        // ---------------------------------------------------------------- 敌人
+
+        /// <summary>敌人挨了一下（子弹、近战都走这里）。feet：脚底；center：身体中心；halfWidth：身体半宽。</summary>
+        public static void EnemyHit(HitPunch punch, float amount, float maxHp, Vector2 dir, Vector2 feet, Vector2 center, float halfWidth, Color body, bool metal)
         {
             Vector2 d = dir.sqrMagnitude > 1e-4f ? dir.normalized : Vector2.right;
-            float k = Mathf.Clamp(0.45f + amount / Mathf.Max(1f, maxHp) * 2.5f, 0.45f, 1.4f);   // 打得越疼，反应越大
+            float pain = amount / Mathf.Max(1f, maxHp);
+            float k = Mathf.Clamp(0.45f + pain * 2.5f, 0.45f, 1.4f);                       // 打得越疼，反应越大
             if (punch != null) punch.Kick(d, k);
-            Vector2 at = center - d * halfWidth * 0.7f;                                                  // 挨打的那一侧
-            Effects.SparksDir(at, d, Color.Lerp(Color.white, body, 0.3f), 2 + Mathf.RoundToInt(k * 2f), 4f + 3f * k, 50f);
+            Vector2 at = center - d * halfWidth * 0.7f;                                     // 挨打的那一侧
+            Effects.SparksDir(at, d, Color.Lerp(Color.white, metal ? MetalSpark : body, 0.3f), 2 + Mathf.RoundToInt(k * 2f), 4f + 3f * k, 50f);
+            if (metal)                                                                      // 金属外壳：「铛」一声 + 橙色火花，听起来就硬
+            {
+                Effects.SparksDir(at, d, MetalSpark, 3, 6f, 70f);
+                Sfx.Play("armor_block", 0.45f, center, 0.12f, 0.08f);
+            }
+            else Debris.Drip(feet, d, body, Mathf.Clamp01(pain * 3f));                       // 溅几滴油在地上
             Rumble(0.15f * k, 0.25f * k, 0.06f);
+        }
+
+        /// <summary>敌人被打死：爆开、留下残骸、音效、震屏、停顿。finalKill：战斗房最后一个敌人（清场慢动作）。</summary>
+        public static void EnemyDied(Vector2 feet, Vector2 center, float halfWidth, Color body, bool finalKill)
+        {
+            Effects.Burst(center, body);
+            Debris.Wreck(feet, center, halfWidth * 2f, body);
+            Sfx.Play("enemy_death", 1f, center);
+            CameraRig.Shake(0.12f);
+            GameRoot.Hitstop(0.035f);
+            if (!finalKill) return;
+            Effects.Flash(center, Color.Lerp(body, Color.white, 0.7f), 7f, 2.6f, 0.35f);
+            Effects.Sparks(center, Color.white, 10, 9f);
+            CameraRig.Shake(0.22f);
+            Rumble(0.6f, 0.4f, 0.25f);
+            Music.Duck(0.5f);
+            GameRoot.SlowMo(0.5f, 0.2f);                                                    // 会顶掉上面那次停顿
+        }
+
+        // ---------------------------------------------------------------- 零
+
+        /// <summary>近战挥完一下：震屏、停顿、镜头顶、命中音效和震动。返回零自己该被反推的速度（没打中为 0）。</summary>
+        public static Vector2 MeleeSwing(int kind, int hits, Vector2 aim, float weaponShake)
+        {
+            var f = MeleeOf(kind);
+            bool hit = hits > 0;
+            CameraRig.Shake(hit ? weaponShake * f.hitShake : weaponShake);
+            float stop = hit ? f.hitStop : f.missStop;
+            if (stop > 0f) GameRoot.Hitstop(stop);
+            if (!hit) return Vector2.zero;
+            CameraRig.Kick(aim, f.kick);
+            Sfx.Play(f.sound, 1f, null, 0.08f);
+            Rumble(0.35f, 0.5f, 0.08f);
+            return aim * f.pushBack;
+        }
+
+        /// <summary>开枪后坐：重武器把零往后推的速度（轻武器为 0）。</summary>
+        public static float GunPush(float weaponShake) => weaponShake >= HeavyGunShake ? Mathf.Min(GunPushMax, weaponShake * GunPushPerShake) : 0f;
+
+        /// <summary>零的子弹打中敌人：震屏；重武器加短停顿和镜头顶。</summary>
+        public static void BulletHit(string kind, Vector2 dir)
+        {
+            bool heavy = kind == "sniper" || kind == "rail" || kind == "slug";
+            CameraRig.Shake(heavy ? 0.12f : 0.05f);
+            if (!heavy) return;
+            GameRoot.Hitstop(0.03f);
+            CameraRig.Kick(dir, 0.07f);
         }
 
         // ---------------------------------------------------------------- 手柄震动
@@ -36,7 +119,7 @@ namespace NeonDrift
             void OnDisable() => Gamepad.current?.SetMotorSpeeds(0f, 0f);
         }
 
-        /// <summary>手柄短震：low 低频马达（闷）、high 高频马达（脆），seconds 真实时间。</summary>
+        /// <summary>手柄短震：low 低频马达（闷）、high 高频马达（脆），seconds 真实时间。设置里屏幕震动为 0 时不震。</summary>
         public static void Rumble(float low, float high, float seconds)
         {
             var gp = Gamepad.current;
@@ -45,55 +128,6 @@ namespace NeonDrift
             float s = GameSettings.Shake;
             gp.SetMotorSpeeds(Mathf.Clamp01(low * s), Mathf.Clamp01(high * s));
             rumbleT = Mathf.Max(rumbleT, seconds);
-        }
-    }
-
-    /// <summary>
-    /// 挨打时身体的形变：只动 Body 和 Eyes 两个部件（光圈、影子、预警线不动）。
-    /// 以脚底为原点缩放：横着挨打就横向压扁、竖向拉高一点；竖着挨打反过来。位移对齐到像素格，不会糊。
-    /// </summary>
-    public class HitPunch : MonoBehaviour
-    {
-        const float Dur = 0.14f;
-        Transform[] parts;
-        Vector3[] basePos, baseScale;
-        Vector2 dir;
-        float t, k;
-
-        void Init()
-        {
-            if (parts != null) return;
-            var list = new System.Collections.Generic.List<Transform>();
-            foreach (Transform c in transform) if (c.name == "Body" || c.name == "Eyes") list.Add(c);
-            parts = list.ToArray();
-            basePos = new Vector3[parts.Length]; baseScale = new Vector3[parts.Length];
-            for (int i = 0; i < parts.Length; i++) { basePos[i] = parts[i].localPosition; baseScale[i] = parts[i].localScale; }
-        }
-
-        public void Kick(Vector2 d, float strength)
-        {
-            Init();
-            dir = d; k = strength; t = Dur;
-        }
-
-        void LateUpdate()
-        {
-            if (parts == null || t <= 0f) return;
-            t -= Time.deltaTime;                                    // 卡肉停顿（timeScale=0）时停住，正好定格在压扁的样子
-            float e = t > 0f ? (t / Dur) * (t / Dur) : 0f;
-            float a = 0.2f * k * e, ax = Mathf.Abs(dir.x), ay = Mathf.Abs(dir.y);
-            float sx = 1f - a * ax + a * 0.5f * ay, sy = 1f - a * ay + a * 0.6f * ax;
-            float u = 1f / Sprites.PPU;
-            Vector2 off = dir * (0.09f * k * e);
-            off = new Vector2(Mathf.Round(off.x / u) * u, Mathf.Round(off.y / u) * u);
-            for (int i = 0; i < parts.Length; i++)
-            {
-                if (parts[i] == null) continue;
-                if (e <= 0f) { parts[i].localPosition = basePos[i]; parts[i].localScale = baseScale[i]; continue; }
-                var p = basePos[i];
-                parts[i].localPosition = new Vector3(p.x * sx + off.x, p.y * sy + off.y, p.z);
-                parts[i].localScale = new Vector3(baseScale[i].x * sx, baseScale[i].y * sy, baseScale[i].z);
-            }
         }
     }
 }

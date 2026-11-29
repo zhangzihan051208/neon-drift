@@ -56,10 +56,6 @@ namespace NeonDrift
         readonly List<Rect> blocked = new List<Rect>();
 
         static readonly Color FloorCol = Sprites.Hex("2a3444");
-        static readonly Color StripeCol = new Color(1f, 1f, 1f, 0.025f);
-        static readonly Color WallCol = Sprites.Hex("2c3442");
-        static readonly Color WallTop = Sprites.Hex("1a2433");
-        static readonly Color RailCol = Sprites.Hex("b5622e");
         static readonly Color WaterCol = Sprites.Hex("0d1424");
         const float WallH = 1.7f;
 

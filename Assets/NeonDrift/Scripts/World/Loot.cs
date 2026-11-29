@@ -208,7 +208,7 @@ namespace NeonDrift
     /// <summary>地上的武器。price &gt; 0 是黑市货架上的，要花信用点买。</summary>
     public class WeaponPickup : Interactable
     {
-        public WeaponDef def; public int price;
+        [System.NonSerialized] public WeaponDef def; public int price;
 
         public static WeaponPickup Spawn(Transform parent, Vector2 pos, WeaponDef w, int price = 0)
         {

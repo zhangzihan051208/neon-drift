@@ -8,7 +8,7 @@ namespace NeonDrift
     {
         public static readonly List<Pickup> All = new List<Pickup>();
 
-        public BuffDef buff;
+        [System.NonSerialized] public BuffDef buff;
         int group;
         public string Label => buff.ai >= 0 ? $"{buff.name}\n[{buff.slot}] {buff.desc}" : $"{buff.name}\n{buff.desc}";
         public Color LabelColor => buff.ai >= 0 ? Protocols.AiColor[buff.ai] : Buffs.GroupColor[(int)buff.group];

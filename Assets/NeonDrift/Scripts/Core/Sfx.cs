@@ -39,34 +39,12 @@ namespace NeonDrift
                 string nm = Path.GetFileNameWithoutExtension(f);
                 int us = nm.LastIndexOf('_');
                 string key = us > 0 && int.TryParse(nm.Substring(us + 1), out _) ? nm.Substring(0, us) : nm;
-                var clip = LoadWav(File.ReadAllBytes(f), nm);
+                var clip = Wav.Load(File.ReadAllBytes(f), nm);
                 if (clip == null) continue;
                 if (!clips.TryGetValue(key, out var list)) clips[key] = list = new List<AudioClip>();
                 list.Add(clip); n++;
             }
             Debug.Log($"音效：读到 {n} 个");
-        }
-
-        /// <summary>读 16 bit PCM 的 WAV。</summary>
-        internal static AudioClip LoadWav(byte[] b, string name)
-        {
-            if (b.Length < 44 || b[0] != 'R' || b[1] != 'I' || b[2] != 'F' || b[3] != 'F') return null;
-            int ch = 1, sr = 44100, bits = 16, pos = 12, dataPos = -1, dataLen = 0;
-            while (pos + 8 <= b.Length)
-            {
-                string id = System.Text.Encoding.ASCII.GetString(b, pos, 4);
-                int len = System.BitConverter.ToInt32(b, pos + 4);
-                if (id == "fmt ") { ch = System.BitConverter.ToInt16(b, pos + 10); sr = System.BitConverter.ToInt32(b, pos + 12); bits = System.BitConverter.ToInt16(b, pos + 22); }
-                else if (id == "data") { dataPos = pos + 8; dataLen = Mathf.Min(len, b.Length - dataPos); break; }
-                pos += 8 + len + (len & 1);
-            }
-            if (dataPos < 0 || bits != 16) return null;
-            int count = dataLen / 2;
-            var data = new float[count];
-            for (int i = 0; i < count; i++) data[i] = System.BitConverter.ToInt16(b, dataPos + i * 2) / 32768f;
-            var clip = AudioClip.Create(name, count / ch, ch, sr, false);
-            clip.SetData(data, 0);
-            return clip;
         }
 
         static void Ensure()
@@ -118,6 +96,9 @@ namespace NeonDrift
             src.panStereo = pan;
             src.Play();
         }
+
+        /// <summary>提前把音效全部读进内存（加载画面里调用，免得第一次开枪时卡一下）。</summary>
+        public static void Preload() { Load(); Ensure(); }
 
         /// <summary>环境循环（雨声）。</summary>
         public static void Loop(string name, float vol)

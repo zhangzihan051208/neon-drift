@@ -95,39 +95,29 @@ namespace NeonDrift
 
         Vector2 moveDir;
 
-        // ---------------------------------------------------------------- 近战挥砍（竖劈 melee_v / 横劈 melee_h，刀和刀光画在人物图上）
+        // ---------------------------------------------------------------- 近战挥砍（竖劈 melee_v / 横劈 melee_h）
+        // 人物图里手是空的：武器由 PlayerController 按 SlashHand 画在手上，刀光按实际判定扇形现画（PixelFx.CleanSlash）。
         // 每套 8 帧：0 站姿、1–2 蓄力、3 出刀、4 劈到底、5–6 收刀、7 站姿。游戏里伤害是按下就结算的，所以从蓄力的最后一帧开始快放。
         static readonly int[] SlashSeq = { 2, 3, 4, 5, 6, 7 };
         static readonly float[] SlashDur = { 0.04f, 0.04f, 0.06f, 0.07f, 0.07f, 0.08f };
         float slashT = -1f;
-        string slashKey, slashFxKey;
+        string slashKey;
         int slashFrame;
-        Color slashTint = Color.white;
-        SpriteRenderer slashFx;
         /// <summary>每帧手的位置和武器朝向（melee_grips.json）：格子里的像素坐标 x, y（从左上数）、角度（度，逆时针）、是否画在身后。</summary>
         readonly Dictionary<string, float[][]> grips = new Dictionary<string, float[][]>();
         /// <summary>正在播挥砍动作（这时手上那层武器图不画，刀已经画在人物图上）。</summary>
         public bool Slashing => slashT >= 0f;
-        /// <summary>用画在动作图里的刀光层（melee_vfx / melee_hfx）。现在关掉：刀光按每一刀的实际判定扇形现画，各方向一样大。</summary>
-        public static bool UseBakedTrail = false;
 
         /// <summary>
-        /// 播一刀挥砍：horizontal 为横劈，否则竖劈，方向取最近的八方向。人物图里手是空的，
-        /// 武器由 PlayerController 按 SlashHand 给的位置画在手上；刀光是单独一层（melee_vfx / melee_hfx），按 tint 上色。没有这套图时返回 false。
+        /// 播一刀挥砍：horizontal 为横劈，否则竖劈，方向取最近的八方向。没有这套图时返回 false。
         /// </summary>
-        public bool PlaySlash(bool horizontal, Vector2 dir, Color tint, float weaponPx = 18f)
+        public bool PlaySlash(bool horizontal, Vector2 dir)
         {
             if (!Ready || dying || dir.sqrMagnitude < 0.0001f) return false;
             string d8 = Key8(dir);
             string key = (horizontal ? "melee_h_" : "melee_v_") + d8;
             if (!anims.ContainsKey(key)) return false;
             slashKey = key;
-            // 刀光按武器长度分四档：短刀（≤25 像素）、中（≤50）、长（≤72）、特长，刀尖都落在刀光末端
-            string size = weaponPx <= 25f ? "" : weaponPx <= 50f ? "m" : weaponPx <= 72f ? "l" : "xl";
-            slashFxKey = (horizontal ? "melee_hfx" : "melee_vfx") + size + "_" + d8;
-            if (!anims.ContainsKey(slashFxKey)) slashFxKey = (horizontal ? "melee_hfx_" : "melee_vfx_") + d8;
-            if (!UseBakedTrail) slashFxKey = null;                              // 刀光改由 PlayerController 按实际判定范围画
-            slashTint = tint;
             slashFrame = SlashSeq[0];
             slashT = 0f;
             gunPhase = GunPhase.Off;
@@ -303,16 +293,6 @@ namespace NeonDrift
             else if (mode == 1) sprite = Frame("walk", dir, Mathf.FloorToInt(locoTime * 10f));
             else sprite = Frame("idle", dir, Mathf.FloorToInt(locoTime * 4f));
 
-            // 刀光层：挥砍时跟着人物同一帧显示，其余时候清空
-            if (slashFx != null)
-            {
-                bool on = Slashing && slashFxKey != null && anims.TryGetValue(slashFxKey, out var fxa) && slashFrame < fxa.Length;
-                slashFx.sprite = on ? anims[slashFxKey][slashFrame] : null;
-                slashFx.color = slashTint;
-                slashFx.sortingLayerID = body.sortingLayerID;
-                slashFx.sortingOrder = body.sortingOrder + 3;
-            }
-
             body.sprite = sprite;
             body.flipX = flip;
             UpdateCoat(dir, dashing);
@@ -371,12 +351,8 @@ namespace NeonDrift
             }
         }
 
-        /// <summary>近战挥砍图（melee_）上边多留了 12 行给举过头顶的刀和刀光，其余图多出来的行都在下边。</summary>
+        /// <summary>近战挥砍图（melee_）上边多留了 12 行给举过头顶的刀，其余图多出来的行都在下边。</summary>
         static int TopExtra(string name) => name.StartsWith("melee_") ? 12 : 0;
-        /// <summary>刀光层（melee_vfx… / melee_hfx…）：格子 480×432，长武器的大刀光也放得下；脚底在离下边 124 行。</summary>
-        static bool IsSlashFx(string name) => name.StartsWith("melee_vfx") || name.StartsWith("melee_hfx");
-        const int FxCellW = 480;
-        const float FxPivotFromBottom = 124f;
 
         bool TryLoad(SpriteRenderer bodyRenderer, SpriteRenderer gunRenderer)
         {
@@ -398,15 +374,12 @@ namespace NeonDrift
                     continue;
                 }
                 keep.Add(tex);
-                bool fx = IsSlashFx(name);
-                int cw = fx ? FxCellW : CellW;
-                int n = tex.width / cw;
+                int n = tex.width / CellW;
                 var frames = new Sprite[n];
+                var pivot = new Vector2(0.5f, (Foot + tex.height - CellH - TopExtra(name)) / (float)tex.height);
                 for (int i = 0; i < n; i++)
                 {
-                    var pivot = fx ? new Vector2(0.5f, FxPivotFromBottom / (float)tex.height)
-                                   : new Vector2(0.5f, (Foot + tex.height - CellH - TopExtra(name)) / (float)tex.height);
-                    frames[i] = Sprite.Create(tex, new Rect(i * cw, 0, cw, tex.height), pivot, PPU, 0, SpriteMeshType.FullRect);
+                    frames[i] = Sprite.Create(tex, new Rect(i * CellW, 0, CellW, tex.height), pivot, PPU, 0, SpriteMeshType.FullRect);
                     frames[i].name = name + i;
                     keep.Add(frames[i]);
                 }
@@ -420,9 +393,6 @@ namespace NeonDrift
             if (coat != null) { body.sharedMaterial = new Material(coat) { name = "ZeroCoat" }; mpb = new MaterialPropertyBlock(); }
             else Debug.LogWarning("找不到 NeonDrift/ZeroCoat 着色器，风衣不会飘");
             LoadGrips(dir);
-            var fxGo = new GameObject("SlashFx");
-            fxGo.transform.SetParent(body.transform, false);
-            slashFx = fxGo.AddComponent<SpriteRenderer>();
             Ready = true;
             return true;
         }

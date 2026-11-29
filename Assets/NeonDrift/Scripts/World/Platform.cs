@@ -10,7 +10,6 @@ namespace NeonDrift
     {
         const float Slab = 0.6f;             // 厚板高度（格子竖直单位，会乘 Iso.S）
         static readonly Color SlabCol = Sprites.Hex("0b0c0f");      // 平台边缘：近乎纯黑
-        static readonly Color PipeCol = Sprites.Hex("8a4a24");
         static readonly Color PipeHi = Sprites.Hex("b06a3a");
         static readonly Color Water = new Color(0.30f, 0.40f, 0.36f, 0.34f);
 
@@ -139,7 +138,6 @@ namespace NeonDrift
             Drain(parent, new Vector2(x, ey0 - P), (e - 2) * 2 * P, big);
         }
 
-        static readonly Color FenceCol = Sprites.Hex("6a4028");
         static readonly Color FenceDark = Sprites.Hex("3e2618");
         static readonly Color[] FenceTones = { Sprites.Hex("6a4028"), Sprites.Hex("5e3a26"), Sprites.Hex("74462a"), Sprites.Hex("4f3424"), Sprites.Hex("7a4a2c") };
 

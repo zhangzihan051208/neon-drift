@@ -58,6 +58,9 @@ namespace NeonDrift
         /// <summary>挨打时被击退的速度、硬直（壮汉几乎不退）。</summary>
         protected virtual float KnockbackTaken => 6.5f;
         protected virtual float HitStunTaken => 0.12f;
+        /// <summary>金属外壳（锅炉工）：挨打时是「铛」的一声和橙色火花，告诉玩家这家伙很硬。</summary>
+        protected virtual bool Metal => false;
+        float halfW;                 // 身体半宽（世界单位），受击火花和残骸大小用
         /// <summary>近战敌人（拾荒刀手、穿刺手、锅炉工）；远程的枪手和炮台会躲在近战后面。</summary>
         public virtual bool IsMelee => true;
 
@@ -97,11 +100,11 @@ namespace NeonDrift
             hp = gameObject.AddComponent<Health>();
             hp.Init(Team.Enemy, MaxHp);
             var punch = gameObject.AddComponent<HitPunch>();
-            float halfW = bw / (float)Sprites.PPU * 0.5f;
+            halfW = bw / (float)Sprites.PPU * 0.5f;
             hp.Damaged += (amt, dir) =>
             {
                 stun = Mathf.Max(stun, HitStunTaken); rb.linearVelocity = dir.normalized * KnockbackTaken;
-                HitFeel.EnemyHit(punch, amt, hp.max, dir, Center, halfW, baseColor);      // 打击手感：身体形变 + 顺向火花 + 手柄震动
+                HitFeel.EnemyHit(punch, amt, hp.max, dir, transform.position, Center, halfW, baseColor, Metal);   // 打击手感见 HitFeel
             };
             hp.Died += Die;
             OnBuilt();
@@ -114,15 +117,21 @@ namespace NeonDrift
 
         void Die()
         {
-            Effects.Burst(Center, baseColor);
-            Sfx.Play("enemy_death", 1f, Center);
-            CameraRig.Shake(0.12f);
-            GameRoot.Hitstop(0.035f);
+            HitFeel.EnemyDied(transform.position, Center, halfW, baseColor, IsFinalKill());   // 爆开、残骸、音效、停顿；清场最后一击慢动作
             Protocols.OnEnemyDied(this);
             if (!Allied) Loot.KillDrop(transform.parent, Center, CreditDrop, EnergyChance, AmmoChance);
             Player?.Hacker?.OnKill();
             GameRoot.I?.Room?.OnEnemyKilled(this);
             Destroy(gameObject);
+        }
+
+        /// <summary>这是战斗房最后一波的最后一个敌人吗？（这时它还在 Enemy.All 里，所以「还剩 1 个」就是它自己）</summary>
+        bool IsFinalKill()
+        {
+            if (Allied) return false;
+            var room = GameRoot.I != null ? GameRoot.I.Room : null;
+            return room != null && room.Kind == RoomKind.Combat && room.Started && !room.Cleared
+                && room.Wave == room.WaveCount && transform.parent == room.transform && room.Alive == 1;
         }
 
         /// <summary>房间清完时，还在帮忙的倒戈单位断电下线（不掉东西）。</summary>

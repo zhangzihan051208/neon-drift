@@ -7,7 +7,7 @@ namespace NeonDrift
     /// 像素风格的战斗特效，全部用代码逐像素画（硬边、点采样、32 像素/单位，和场景同一个像素尺度）。
     /// 图都是白色和灰色，亮度就是强度；播放时用发光材质染成武器的颜色，所以同一个形状可以给不同武器用。
     /// 子弹：pistol 手枪 / rifle 步枪 / pellet 霰弹 / sniper 狙击 / mg 机枪 / grenade 榴弹 / flame 火焰 / bolt 电弧
-    /// 动画：Muzzle 枪口火光、Impact 命中、Explosion 爆炸、Slash 刀光、Smash 砸地冲击波
+    /// 动画：Muzzle 枪口火光、Impact 命中、Explosion 爆炸、CleanSlash 刀光、Smash 砸地冲击波
     /// </summary>
     public static class PixelFx
     {
@@ -367,38 +367,6 @@ namespace NeonDrift
         });
 
         /// <summary>
-        /// 刀光：以角色为圆心、朝右的一道月牙，arc 是张开的角度。
-        /// 第 1 帧只画出前一半，第 2 帧整道最亮，第 3 帧变细，第 4 帧碎成网点。外缘最亮，往里渐暗，两头收尖。
-        /// </summary>
-        public static Sprite[] Slash(int radius, float arc) => Cached("s_" + radius + "_" + arc, () =>
-        {
-            int s = radius * 2 + 4, m = s / 2; var fr = new Sprite[4];
-            float half = arc * 0.5f;
-            for (int f = 0; f < 4; f++)
-            {
-                var c = new Canvas(s, s);
-                float thick = f == 2 ? radius * 0.18f : f == 3 ? radius * 0.14f : radius * 0.32f;
-                float a0 = -half, a1 = f == 0 ? -half + arc * 0.55f : half;
-                for (int y = 0; y < s; y++) for (int x = 0; x < s; x++)
-                {
-                    float dx = x - m + 0.5f, dy = y - m + 0.5f, d = Mathf.Sqrt(dx * dx + dy * dy);
-                    float ang = Mathf.Atan2(dy, dx) * Mathf.Rad2Deg;
-                    if (ang < a0 || ang > a1) continue;
-                    float u = (ang - a0) / Mathf.Max(1f, half * 2f);                  // 0 → 1：从起刀到收刀
-                    float taper = Mathf.Sin(Mathf.Clamp01(u) * Mathf.PI);               // 两头收尖
-                    float t = thick * (0.25f + 0.75f * taper);
-                    if (d > radius || d < radius - t) continue;
-                    float edge = 1f - (radius - d) / Mathf.Max(1f, t);                  // 外缘 1，里面 0
-                    if (f == 3 && (x + y) % 2 == 1) continue;
-                    float v = f == 1 ? 0.55f + edge * 0.45f : f == 0 ? 0.5f + edge * 0.5f : 0.35f + edge * 0.4f;
-                    c.Set(x, y, v);
-                }
-                fr[f] = c.ToSprite("slash" + f, new Vector2(0.5f, 0.5f));
-            }
-            return fr;
-        });
-
-        /// <summary>
         /// 近战刀光的形状参数。每类武器一种：刀光的外沿就是这一刀的判定扇形边，但形状各不相同、也不对称。
         /// spiral 螺旋（起刀靠里、收刀到最远）、thick 粗细、head 最粗处的位置（0 尾 → 1 刀头）、tail 尾巴拖多长、
         /// jag 里侧参差程度、seg 参差分段的角度、serr 外沿锯齿、wave / wavef 波浪幅度和频率、gap 断成一节节、
@@ -578,31 +546,6 @@ namespace NeonDrift
             return fr;
         });
 
-        /// <summary>单分子线：一道 1 像素的细线沿圆弧划过，线上几点闪光，再碎成虚线。</summary>
-        public static Sprite[] WireSlash(int radius, float arc) => Cached("w_" + radius + "_" + arc, () =>
-        {
-            int s = radius * 2 + 4, m = s / 2; var fr = new Sprite[3];
-            float half = arc * 0.5f;
-            for (int f = 0; f < 3; f++)
-            {
-                var c = new Canvas(s, s);
-                float a1 = f == 0 ? -half + arc * 0.6f : half;
-                for (float a = -half; a <= a1; a += 0.5f)
-                {
-                    float rad = a * Mathf.Deg2Rad;
-                    int x = m + Mathf.RoundToInt(Mathf.Cos(rad) * radius), y = m + Mathf.RoundToInt(Mathf.Sin(rad) * radius);
-                    if (f == 2 && ((x + y) % 3 != 0)) continue;
-                    c.Set(x, y, f == 1 ? 1f : 0.85f);
-                    if (f == 1 && Mathf.Abs(Mathf.Repeat(a, 40f)) < 0.5f)                // 闪光点
-                    {
-                        c.Set(x + 1, y, 0.9f); c.Set(x - 1, y, 0.9f); c.Set(x, y + 1, 0.9f); c.Set(x, y - 1, 0.9f);
-                    }
-                }
-                fr[f] = c.ToSprite("wire" + f, new Vector2(0.5f, 0.5f));
-            }
-            return fr;
-        });
-
         /// <summary>
         /// 突刺：朝右刺出去的一道细长尖光。第 1 帧刺出一半，第 2 帧到头、枪尖最亮，第 3 帧变暗，第 4 帧碎成虚线。
         /// twin = 上下两道（双刺），thick = 粗一号（长枪）。
@@ -721,14 +664,14 @@ namespace NeonDrift
             bf.width = widthPx / PPU; bf.life = life; bf.color = color;
         }
 
-        /// <summary>弹壳：一颗黄铜色的小像素从枪身侧面弹出去，落地弹一下，躺一会儿消失。</summary>
-        public static void Casing(Vector2 pos, Vector2 aim)
+        /// <summary>弹壳：一颗黄铜色的小像素从枪身侧面弹出去，落地弹一下，在地上躺 8 秒再淡掉（地上会积一片弹壳）。</summary>
+        public static void Casing(Vector2 pos, Vector2 aim, int w = 2, int h = 1, string hex = "d8a040")
         {
             var go = new GameObject("Casing");
             go.transform.position = pos;
             var sr = go.AddComponent<SpriteRenderer>();
-            sr.sprite = Sprites.Box(2, 1);
-            sr.color = Sprites.Hex("d8a040");
+            sr.sprite = Sprites.Box(w, h);
+            sr.color = Sprites.Hex(hex);
             sr.sortingOrder = 4990;
             var c = go.AddComponent<CasingFly>();
             Vector2 side = Vector2.Perpendicular(aim) * (aim.x >= 0f ? 1f : -1f);           // 往枪身上方那一侧抛
@@ -853,14 +796,19 @@ namespace NeonDrift
         }
     }
 
-    /// <summary>弹壳：抛物线落到脚边，弹一下，躺 0.8 秒后消失。</summary>
+    /// <summary>弹壳：抛物线落到脚边，弹一下，贴地躺 8 秒后淡掉。</summary>
     public class CasingFly : MonoBehaviour
     {
         public Vector2 vel; public float groundY;
-        float t; int bounces;
+        float t; int bounces; bool landed;
         void Update()
         {
             t += Time.deltaTime;
+            if (landed)
+            {
+                if (t > 8f && GetComponent<FadeOut>() == null) gameObject.AddComponent<FadeOut>();
+                return;
+            }
             vel.y -= 14f * Time.deltaTime;
             var p = (Vector2)transform.position + vel * Time.deltaTime;
             if (p.y < groundY && vel.y < 0f)
@@ -871,7 +819,13 @@ namespace NeonDrift
             }
             transform.position = p;
             transform.rotation = Quaternion.Euler(0, 0, vel.sqrMagnitude > 0.01f ? t * 900f : 0f);
-            if (t > 1.4f) Destroy(gameObject);
+            if (vel == Vector2.zero)
+            {
+                landed = true; t = 0f;
+                var sr = GetComponent<SpriteRenderer>();
+                sr.sortingOrder = Debris.GroundOrder + 1; sr.sharedMaterial = Sprites.Lit;      // 贴地、跟地面一起受光
+                Debris.Keep(gameObject);
+            }
         }
     }
 }

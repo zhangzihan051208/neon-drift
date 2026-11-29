@@ -6,9 +6,9 @@ using UnityEngine;
 namespace NeonDrift
 {
     /// <summary>
-    /// 背景音乐：从 StreamingAssets/Audio/music 读 WAV（占位版是代码合成的，见 Tools/gen_music.py），全部无缝循环。
+    /// 背景音乐：从 StreamingAssets/Audio/music 读 WAV（代码合成，见 Tools/gen_music.py），全部无缝循环。
     /// 不用别处来调用：每帧看一眼游戏状态，自己决定放哪首。
-    ///   开始页面 → title；跑图中 → 当前区域的曲子；黑市 → clinic（诊所那首温暖的 lo-fi）；Boss 房 → boss。
+    ///   加载画面 → loading；开始页面 → title；跑图中 → 当前区域的曲子；黑市 → clinic（诊所那首温暖的 lo-fi）；Boss 房 → boss。
     /// 区域曲子如果有「平静 / 战斗」两条同长度的分轨（xxx_calm + xxx_combat），两条同时起播、永远对齐，
     /// 战斗房开打时把战斗分轨推上去，清完房再慢慢退下来。换曲子时两首交叉淡化。
     /// 音乐整体比音效小一档（Base），设置里有单独的「音乐音量」。
@@ -46,10 +46,24 @@ namespace NeonDrift
         static Deck a, b;                  // a：正在放的；b：正在淡出的
         static readonly Dictionary<string, AudioClip> cache = new Dictionary<string, AudioClip>();
         static readonly HashSet<string> missing = new HashSet<string>();
-        static readonly Dictionary<string, Task<Pcm>> loading = new Dictionary<string, Task<Pcm>>();
-        class Pcm { public float[] data; public int ch, sr; }
+        static readonly Dictionary<string, Task<Wav.Pcm>> loading = new Dictionary<string, Task<Wav.Pcm>>();
         enum St { Missing, Loading, Ready }
         static GameObject host;
+
+        /// <summary>开机就要用的曲子：加载画面、开始页面、第一个区域。加载曲排第一，最先解码好。</summary>
+        static readonly string[] Preload = { "loading", "title", "area1_calm", "area1_combat" };
+
+        /// <summary>开机预加载完成了多少（0–1），加载画面的进度条用。</summary>
+        public static float PreloadProgress
+        {
+            get
+            {
+                int done = 0;
+                foreach (var n in Preload)
+                    if (cache.ContainsKey(n) || missing.Contains(n) || (loading.TryGetValue(n, out var t) && t.IsCompleted)) done++;
+                return done / (float)Preload.Length;
+            }
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void Boot()
@@ -59,7 +73,7 @@ namespace NeonDrift
             Object.DontDestroyOnLoad(host);
             host.AddComponent<Runner>();
             a = NewDeck(); b = NewDeck();
-            foreach (var n in new[] { "title", "area1_calm", "area1_combat" }) Get(n, out _);   // 开机就在后台解码，开局时已经准备好
+            foreach (var n in Preload) Get(n, out _);                     // 开机就在后台解码（加载画面等它们）
         }
 
         static Deck NewDeck()
@@ -85,6 +99,7 @@ namespace NeonDrift
         static void Want(out string track, out bool combat)
         {
             combat = false;
+            if (LoadingScreen.Active) { track = "loading"; return; }      // 开机加载画面
             if (Menus.I == null) { track = null; return; }                  // 菜单还没建好（刚启动），先不出声
             if (Menus.OnTitle) { track = "title"; return; }
             var g = GameRoot.I;
@@ -107,9 +122,13 @@ namespace NeonDrift
             return false;
         }
 
+        static bool loggedCombat;
+        static float loggedMix = -1f;
+
         static void Tick(float dt)
         {
             Want(out var track, out bool combat);
+            if (combat != loggedCombat) { loggedCombat = combat; Debug.Log(combat ? "[状态] 音乐：进入战斗，战斗分轨推上来" : "[状态] 音乐：战斗结束，退回探索"); }
             if (track != a.name)
             {
                 if (track != null && !Start(b, track)) track = a.name;   // 文件没有就保持现状
@@ -125,6 +144,12 @@ namespace NeonDrift
             Apply(a, user); Apply(b, user);
             float lpHz = Mathf.Lerp(22000f, CombatCut, Mathf.Sqrt(a.layerMix));
             a.mainLp.cutoffFrequency = a.layerLp.cutoffFrequency = b.mainLp.cutoffFrequency = b.layerLp.cutoffFrequency = lpHz;
+            if (a.layer.clip != null && (a.layerMix >= 1f || a.layerMix <= 0f) && a.layerMix != loggedMix)   // 推拉到位时记一笔，方便确认真的在放
+            {
+                loggedMix = a.layerMix;
+                Debug.Log($"[状态] 音乐：{(a.layerMix >= 1f ? "战斗" : "探索")}分轨已到位  探索音量 {a.main.volume:0.00}  战斗音量 {a.layer.volume:0.00}  "
+                        + $"战斗分轨在放={a.layer.isPlaying}  两轨相差 {Mathf.Abs(a.main.timeSamples - a.layer.timeSamples)} 采样  低通 {lpHz:0} Hz");
+            }
             if (b.fade <= 0f && b.main.isPlaying) { b.main.Stop(); b.layer.Stop(); b.name = null; }
             if (a.name == null && a.fade <= 0f && a.main.isPlaying) { a.main.Stop(); a.layer.Stop(); }
         }
@@ -153,6 +178,7 @@ namespace NeonDrift
             d.main.PlayScheduled(at);
             if (layer != null) d.layer.PlayScheduled(at);
             Trim(track);
+            Debug.Log($"[状态] 音乐：开始播放 {track}（{main.name}{(layer != null ? " + " + layer.name : "，没有战斗分轨")}）");
             return true;
         }
 
@@ -165,37 +191,16 @@ namespace NeonDrift
             {
                 string f = Path.Combine(Application.streamingAssetsPath, "Audio", "music", name + ".wav");
                 if (!File.Exists(f)) { missing.Add(name); return St.Missing; }
-                loading[name] = Task.Run(() => Decode(File.ReadAllBytes(f)));
+                loading[name] = Task.Run(() => Wav.Decode(File.ReadAllBytes(f)));
                 return St.Loading;
             }
             if (!task.IsCompleted) return St.Loading;
             loading.Remove(name);
             var p = task.Status == TaskStatus.RanToCompletion ? task.Result : null;
             if (p == null) { missing.Add(name); Debug.LogWarning("音乐读不了（要 16 bit PCM WAV）：" + name); return St.Missing; }
-            clip = AudioClip.Create(name, p.data.Length / p.ch, p.ch, p.sr, false);
-            clip.SetData(p.data, 0);
+            clip = Wav.ToClip(p, name);
             cache[name] = clip;
             return St.Ready;
-        }
-
-        /// <summary>解 16 bit PCM WAV（后台线程里跑，不碰 Unity 的东西）。</summary>
-        static Pcm Decode(byte[] b)
-        {
-            if (b.Length < 44 || b[0] != 'R' || b[1] != 'I' || b[2] != 'F' || b[3] != 'F') return null;
-            int ch = 1, sr = 44100, bits = 16, pos = 12, dataPos = -1, dataLen = 0;
-            while (pos + 8 <= b.Length)
-            {
-                string id = System.Text.Encoding.ASCII.GetString(b, pos, 4);
-                int len = System.BitConverter.ToInt32(b, pos + 4);
-                if (id == "fmt ") { ch = System.BitConverter.ToInt16(b, pos + 10); sr = System.BitConverter.ToInt32(b, pos + 12); bits = System.BitConverter.ToInt16(b, pos + 22); }
-                else if (id == "data") { dataPos = pos + 8; dataLen = Mathf.Min(len, b.Length - dataPos); break; }
-                pos += 8 + len + (len & 1);
-            }
-            if (dataPos < 0 || bits != 16 || ch < 1) return null;
-            int count = dataLen / 2 / ch * ch;
-            var data = new float[count];
-            for (int i = 0, j = dataPos; i < count; i++, j += 2) data[i] = (short)(b[j] | (b[j + 1] << 8)) / 32768f;
-            return new Pcm { data = data, ch = ch, sr = sr };
         }
 
         /// <summary>只留正在放和正在淡出的曲子在内存里，其他的卸掉（一首立体声 40 秒大约 10 MB）。</summary>

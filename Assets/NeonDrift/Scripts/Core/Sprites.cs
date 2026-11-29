@@ -98,24 +98,6 @@ namespace NeonDrift
             return s;
         }
 
-        /// <summary>32×32 的地板格子，带一圈暗边，平铺后能看出格子尺寸。</summary>
-        public static Sprite FloorTile()
-        {
-            const string key = "floor";
-            if (cache.TryGetValue(key, out var s)) return s;
-            var tex = NewTex(32, 32);
-            tex.wrapMode = TextureWrapMode.Repeat;
-            var px = new Color32[32 * 32];
-            for (int y = 0; y < 32; y++)
-                for (int x = 0; x < 32; x++)
-                    px[y * 32 + x] = (x == 0 || y == 0) ? new Color32(205, 205, 215, 255) : new Color32(255, 255, 255, 255);
-            tex.SetPixels32(px);
-            tex.Apply();
-            s = Sprite.Create(tex, new Rect(0, 0, 32, 32), new Vector2(0f, 0f), PPU, 0, SpriteMeshType.FullRect);
-            cache[key] = s;
-            return s;
-        }
-
         static Texture2D NewTex(int w, int h)
         {
             return new Texture2D(w, h, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };

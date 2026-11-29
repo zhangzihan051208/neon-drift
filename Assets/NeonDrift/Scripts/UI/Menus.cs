@@ -133,6 +133,7 @@ namespace NeonDrift
 
         void Update()
         {
+            if (LoadingScreen.Active) return;                    // 加载画面挡着：不响应输入
             var kb = Keyboard.current; var gp = Gamepad.current;
             bool esc = (kb != null && kb.escapeKey.wasPressedThisFrame) || (gp != null && gp.startButton.wasPressedThisFrame);
             var g = GameRoot.I;

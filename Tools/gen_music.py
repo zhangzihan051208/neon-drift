@@ -162,20 +162,32 @@ def chord_notes(root, kind):
     return [root + i for i in {'m': (0, 3, 7), 'M': (0, 4, 7), 'm7': (0, 3, 7, 10), 'M7': (0, 4, 7, 11), '7': (0, 4, 7, 10),
                                 'sus': (0, 5, 7), 'dim': (0, 3, 6), 'add9': (0, 4, 7, 14), 'm9': (0, 3, 7, 10, 14)}[kind]]
 
-def T_title():      # 开始页面：A 小调，84 拍，慢合成器 + 远处的主题
-    tr = Track(84); prog = [(57, 'm9'), (53, 'M7'), (48, 'add9'), (55, 'sus')]
+def T_loading():    # 加载画面：A 小调 84 拍（和开始页面同调同速，接过去不突兀）。意象是零的记忆备份在重启：
+                    # 很轻的「心跳」、一串一串的数据琶音、慢慢亮起来的长音，最后一句零的主题像在想起什么
+    tr = Track(84); prog = [(57, 'm9'), (53, 'M7'), (50, 'm9'), (52, 'sus')]
+    rng = np.random.default_rng(31)
     for bar in range(16):
-        r, k = prog[(bar // 2) % 4]
+        r, k = prog[(bar // 2) % 4]; b0 = bar * 4
         if bar % 2 == 0:
-            for i, m in enumerate(chord_notes(r, k)): tr.add('pad', bar * 4, pad(m, 8 * tr.spb, 1400, a=1.2, r=2.0), 0.16, (i - 2) * 0.25)
-            tr.add('bass', bar * 4, bass(r - 12, 8 * tr.spb, 300, 'sine'), 0.35)
-        for e in range(8):                                   # 稀疏的八分琶音
-            if (bar * 8 + e) % 3 == 0:
-                m = chord_notes(r + 12, k)[e % 3]; tr.add('arp', bar * 4 + e * 0.5, pluck(m, 0.4, 0.3), 0.22, 0.4 if e % 2 else -0.4)
-        if bar % 4 == 0: tr.add('kick', bar * 4, kick(0.6), 0.5)
-    theme(tr, 'lead', 16, 69, lambda m, d: lead(m, d, 0.2, 1800, 'flute'), 0.22, 0.1)
-    theme(tr, 'lead', 48, 69, lambda m, d: lead(m, d, 0.2, 1600, 'flute'), 0.18, -0.1)
-    return tr.render({'pad': (1, 0.5), 'bass': (1, 0.05), 'arp': (1, 0.6), 'lead': (1, 0.7), 'kick': (1, 0.1)}, master_lp=7000)
+            for i, m in enumerate(chord_notes(r, k)[:4]): tr.add('pad', b0, pad(m, 8 * tr.spb, 1300, 0.1, 1.6, 2.4), 0.15, (i - 1.5) * 0.35)
+            tr.add('sub', b0, bass(r - 24, 8 * tr.spb, 160, 'sine'), 0.12)
+        for bt in (0, 0.42):                                    # 心跳：咚、咚（很闷）
+            tr.add('beat', b0 + bt, hp(kick(0.5 if bt == 0 else 0.32, 0.35), 55), 0.22)
+        notes = chord_notes(r + 24, k)
+        dens = 0.35 + 0.4 * min(1.0, bar / 8)                   # 数据琶音：一开始稀，越来越密，像在一块一块读回来
+        for e in range(16):
+            if rng.random() < dens:
+                m = notes[(e * 3 + bar) % len(notes)] + (12 if e % 8 == 7 else 0)
+                tr.add('data', b0 + e * 0.25, pluck(m, 0.15, 0.4, 0.993), 0.13, ((e % 4) - 1.5) * 0.3)
+        if bar % 4 == 3: tr.add('bell', b0 + 3, bell(notes[0] + 12, 0.3, 2.0), 0.04, 0.4)
+    theme(tr, 'lead', 48, 69, lambda m, d: lead(m, d, 0.15, 1700, 'flute'), 0.12, 0.0)
+    n = tr.L; t = tt(n)
+    hum = 0.002 * (np.sin(2 * np.pi * 60 * t) + 0.6 * np.sin(2 * np.pi * 120 * t))       # 显像管的电流声
+    tr.buf('room')[:n] += np.stack([hum, hum], 1)
+    tr.buf('room')[:n] += np.stack([lp(hp(noise(n), 1500), 5000), lp(hp(noise(n), 1500), 5000)], 1) * 0.008
+    return tr.render({'pad': (1, 0.6), 'sub': (1, 0.0), 'beat': (1, 0.1), 'data': (1, 0.55), 'bell': (1, 0.8), 'lead': (1, 0.7), 'room': (1, 0)},
+                     master_lp=6500, rev_len=3.5, rev_decay=1.7, rev_lp=5000)
+
 
 def T_clinic():     # 回声诊所：F 大调 lo-fi，76 拍，电钢琴 + 唱片噪声
     tr = Track(76); prog = [(53, 'M7'), (52, 'm7'), (50, 'm7'), (48, 'M7')]
@@ -491,9 +503,237 @@ def area1_v2(combat):
     return dropouts(y)
 
 
-TRACK_SR = {'area1_calm': 22050, 'area1_combat': 22050}
+# ================================================================ 赛博朋克音色（开始页面、加载画面）
+def lp_sweep(x, f0, f1, curve=1.0, block=256):
+    """随时间变化的低通（滤波器扫频）：从 f0 扫到 f1。分块计算，块之间带着滤波器状态。"""
+    from scipy.signal import lfilter_zi
+    y = np.zeros_like(x); n = len(x); zi = None
+    for i in range(0, n, block):
+        u = (i / max(1, n - 1)) ** curve
+        f = min(SR * 0.45, max(40.0, f0 + (f1 - f0) * u))
+        b, a = butter(2, f / (SR / 2), 'low')
+        if zi is None: zi = lfilter_zi(b, a) * x[0]
+        y[i:i + block], zi = lfilter(b, a, x[i:i + block], zi=zi)
+    return y
+
+def brass(m, dur, a=0.9, r=2.2, cut=2200, vib=0.12):
+    """CS-80 那种合成器铜管（《银翼杀手》的声音）：几根跑调的锯齿波，滤波器慢慢打开，带一点揉弦。"""
+    n = int(SR * (dur + r)); t = tt(n); f = mtof(m); y = 0
+    v = 1 + (2 ** (vib / 12) - 1) * np.sin(2 * np.pi * 5.0 * t) * np.clip((t - 0.6) * 1.5, 0, 1)
+    for k, det in enumerate((-0.09, 0.0, 0.1)):
+        ph = np.cumsum(f * 2 ** (det / 12) * v) / SR + k * 0.31
+        y = y + 2 * (ph % 1.0) - 1
+    env = adsr(n, a, 1.0, 0.85, r, hold=dur)
+    y = lp_sweep(y / 3, 350, cut, 0.6) * env
+    return y
+
+def sqpluck(m, dur=0.18, cut=2600, pw=0.35):
+    """方波拨弦：滤波器包络很快合上，赛博朋克琶音的标准音色。"""
+    n = int(SR * (dur + 0.25)); t = tt(n); f = mtof(m)
+    y = np.sign(np.sin(2 * np.pi * f * t) - np.cos(np.pi * pw)) * 0.6 + saw(f * 1.003, n) * 0.4
+    return lp_sweep(y, cut, 300, 0.35) * np.exp(-t * 7)
+
+def synthbass(m, dur, cut=700, env_amt=900):
+    """模拟合成器贝斯：锯齿 + 次低八度方波，滤波器带一点起音包络。"""
+    n = int(SR * (dur + 0.04)); t = tt(n); f = mtof(m)
+    y = saw(f, n) * 0.6 + np.sign(np.sin(np.pi * f * t)) * 0.35
+    y = lp_sweep(y, cut + env_amt, cut, 0.3)
+    return np.tanh(y * 1.6) / np.tanh(1.6) * adsr(n, 0.004, 0.12, 0.7, 0.03, hold=dur)
+
+def gated_snare(v=0.8):
+    """门限混响军鼓（八十年代合成器流行的那种「啪——」然后一刀切掉）。"""
+    n = int(SR * 0.32); t = tt(n)
+    y = snare(v, 0.32, 185)[:n] + lp(hp(noise(n), 600), 5500) * 0.35 * v * (t < 0.24) * np.exp(-t * 3)
+    y[int(SR * 0.24):] *= np.linspace(1, 0, n - int(SR * 0.24)) ** 3
+    return y
+
+def glitch(dur=0.25):
+    """数据故障声：降采样的噪声 + 跳来跳去的方波短音。"""
+    n = int(SR * dur); t = tt(n); y = np.zeros(n); i = 0
+    while i < n:
+        L = int(SR * RNG.uniform(0.01, 0.04)); f = RNG.choice([330, 660, 990, 1320, 2200])
+        seg = np.sign(np.sin(2 * np.pi * f * tt(min(L, n - i)))) * RNG.uniform(0.3, 0.8)
+        if RNG.random() < 0.4: seg = np.repeat(RNG.uniform(-1, 1, len(seg) // 32 + 1), 32)[:len(seg)]
+        y[i:i + len(seg)] = seg; i += L + int(SR * RNG.uniform(0, 0.02))
+    return lp(y, 4000) * np.sin(np.pi * t / dur) ** 0.5
+
+def delay_bus(tr, name, sec, fb=0.4, taps=5, mix=0.5):
+    """乒乓延迟：左右来回的回声（琶音和主旋律用）。"""
+    if name not in tr.bus: return
+    x = tr.bus[name].copy(); d = int(SR * sec); out = tr.bus[name]
+    for k in range(1, taps + 1):
+        if k * d >= len(x): break
+        src = x[:-k * d].mean(1) * (fb ** k) * mix
+        out[k * d:, k % 2] += lp(src, 3500)
+
+
+# ================================================================ 开始页面（主题曲）
+# A 小调 76 拍，48 小节 ≈ 2 分 32 秒，6 段：雨夜前奏 / 主题 / 回应 / 霓虹 / 主题再现 / 尾声。
+# 零的主题在这里完整地出现两次（口哨、合唱），其他曲子里都是它的片段。亮度和积水区探索曲一致：不刺耳。
+TITLE_SECTIONS = [
+    ('intro', [(57, 'm9'), (53, 'M7'), (57, 'm9'), (52, 'sus')]),
+    ('theme', [(57, 'm'), (53, 'M7'), (50, 'm7'), (52, 'sus')]),
+    ('answer', [(53, 'M'), (48, 'M'), (50, 'm'), (57, 'm')]),
+    ('neon', [(50, 'm9'), (57, 'm'), (58, 'M7'), (52, 'sus')]),
+    ('reprise', [(57, 'm'), (53, 'M7'), (50, 'm7'), (52, '7')]),
+    ('outro', [(57, 'm9'), (53, 'M7'), (50, 'm9'), (52, 'sus')]),
+]
+
+def T_title2():
+    tr = Track(76, bars=48); tr.tail = int(SR * 6.0); rng = np.random.default_rng(47)
+    pno = lambda m, d, v: piano(m, d, v, det=(-5, 4), bright=1.6)
+    for bar in range(48):
+        sec, prog = TITLE_SECTIONS[bar // 8]; r, k = prog[(bar % 8) // 2]; b0 = bar * 4; first = bar % 2 == 0
+        notes = CN(r, k)
+        if first:
+            tr.add('drone', b0, pad(r - 12, 8 * tr.spb, 450, 0.06, 1.5, 2.0), 0.14)
+            if sec != 'intro':
+                for i, m in enumerate(notes[:4]): tr.add('pad', b0, strings(m + 12, 8 * tr.spb, 1.8, 2.4, 1700), 0.055, (i - 1.5) * 0.35)
+            for i, m in enumerate(notes[1:4]): tr.add('glass', b0, glass(m + 24, 8 * tr.spb), 0.022 if sec != 'intro' else 0.03, (i - 1) * 0.6)
+            if sec in ('reprise', 'neon'): [tr.add('choir', b0, choir(m + 12, 8 * tr.spb, 1.5, 2.5), 0.05, (i - 1) * 0.5) for i, m in enumerate(notes[:3])]
+        # 钢琴：前奏只有零星几个音，之后是缓慢的分解和弦，随机缺几个音
+        dens = {'intro': 0.3, 'theme': 0.7, 'answer': 0.75, 'neon': 0.55, 'reprise': 0.8, 'outro': 0.4}[sec]
+        arp = [0, 2, 1, 3, 2, 1, 2, 3]
+        for e in range(8):
+            keep = rng.random() < dens; jit = rng.uniform(0.0, 0.05); vel = rng.uniform(0.4, 0.7)
+            if keep:
+                m = (notes + [n_ + 12 for n_ in notes])[arp[e] % (len(notes) + 2)] + 12
+                tr.add('piano', b0 + e * 0.5 + jit, pno(m, 0.9 * tr.spb, vel), 0.42, -0.25 + 0.07 * e)
+        if first and sec not in ('intro', 'outro'): tr.add('piano', b0, pno(r, 3.5 * tr.spb, 0.55), 0.3, -0.2)
+        # 霓虹段：一串很轻的合成器琶音，像远处招牌在闪
+        if sec == 'neon':
+            for e in range(8):
+                m = notes[[0, 1, 2, 1][e % 4] % len(notes)] + 24
+                tr.add('neon', b0 + e * 0.5, lead(m, 0.35 * tr.spb, 0, 1800, 'saw'), 0.04, 0.4 if e % 2 else -0.4)
+        # 回应和再现：很慢的心跳一样的鼓（半速），不抢
+        if sec in ('answer', 'reprise'):
+            tr.add('kick', b0, kick(0.55), 0.35)
+            if bar % 2: tr.add('kick', b0 + 2.5, kick(0.35), 0.25)
+            tr.add('snare', b0 + 2, snare(0.35, 0.3, 190), 0.16)
+        if bar % 4 == 2 and rng.random() < 0.6: tr.add('bell', b0 + 2.5, celesta(notes[-1] + 24), 0.04, 0.5 * (1 if bar % 8 else -1))
+    # 零的主题：主题段口哨完整一遍；回应段低八度的弦乐接一句；再现段口哨 + 合唱 + 高八度玻璃一起
+    def theme_at(start, root, gain, inst, pan=0.1):
+        b = start
+        for iv, d in THEME: tr.add('lead', b, inst(root + iv, d * tr.spb * 0.95), gain, pan); b += d
+    theme_at(1 * 32, 69, 0.15, lambda m, d: whistle(m, d, 0.25, 2800))
+    theme_at(1 * 32 + 16, 69, 0.13, lambda m, d: whistle(m, d, 0.25, 2800))
+    theme_at(2 * 32 + 16, 57, 0.12, lambda m, d: strings(m, d, 0.1, 0.6, 1400), -0.1)
+    theme_at(4 * 32, 69, 0.15, lambda m, d: whistle(m, d, 0.25, 2800))
+    theme_at(4 * 32, 69, 0.05, lambda m, d: choir(m, d, 0.2, 1.0), -0.1)
+    theme_at(4 * 32 + 16, 81, 0.02, lambda m, d: glass(m, d, 0.08, 1.2))
+    b = 5 * 32 + 16                                              # 尾声：钢琴弹半句主题，停住，接回前奏
+    for iv, d in THEME[:4]: tr.add('piano', b, pno(69 + iv, d * tr.spb, 0.45), 0.4, 0.1); b += d
+    n = tr.L
+    tr.buf('rain')[:n] += np.stack([lp(hp(noise(n), 1200), 5000), lp(hp(noise(n), 1200), 5000)], 1) * 0.016
+    tr.buf('rain')[:n] += np.stack([crackle(n, 3), crackle(n, 3)], 1) * 0.05
+    t = tt(n); hum = 0.0015 * (np.sin(2 * np.pi * 60 * t) + 0.6 * np.sin(2 * np.pi * 120 * t)) * (0.7 + 0.3 * np.sin(2 * np.pi * t / (tr.L / SR) * 3))
+    tr.buf('rain')[:n] += np.stack([hum, hum], 1)                # 霓虹灯管的电流声，很轻
+    sends = {'drone': (1, 0.3), 'pad': (1, 0.7), 'glass': (1, 0.9), 'choir': (1, 0.9), 'piano': (1, 0.6), 'neon': (1, 0.6),
+             'kick': (1, 0.1), 'snare': (1, 0.6), 'bell': (1, 0.8), 'lead': (1, 0.85), 'rain': (1, 0)}
+    y = tr.render(sends, master_lp=7000, width=1.15, rev_len=5.0, rev_decay=1.3, rev_lp=5000, rev_gain=0.03)
+    return tape(y)
+
+
+# ================================================================ 开始页面（赛博朋克主题曲）
+# A 小调 90 拍，48 小节 ≈ 2 分 8 秒。参考《银翼杀手》的 CS-80 铜管 + 暗黑合成器波的脉冲贝斯和门限混响鼓。
+# 6 段：雨夜前奏（铜管长音、琶音的滤波器慢慢打开）/ 贝斯进来 / 主题（鼓全进，铜管奏零的主题）/
+#      故障间奏（鼓抽掉，数据故障声、收音机杂讯）/ 主题升八度 / 尾声（滤波器合上，回到雨里）。
+CYBER_PROG = [(57, 'm9'), (53, 'M7'), (50, 'm9'), (52, 'sus')]
+
+def T_title3():
+    tr = Track(90, bars=48); tr.tail = int(SR * 6.0); rng = np.random.default_rng(2077)
+    secs = ['intro', 'build', 'main', 'break', 'main2', 'outro']
+    for bar in range(48):
+        sec = secs[bar // 8]; r, k = CYBER_PROG[(bar % 8) // 2]; b0 = bar * 4; first = bar % 2 == 0
+        notes = CN(r, k); u = (bar % 8) / 8
+        if first:                                                # 铜管长音：每两小节一个和弦
+            for i, m in enumerate(notes[:4]): tr.add('brass', b0, brass(m, 8 * tr.spb, 1.2, 2.5, 1500 if sec in ('intro', 'outro', 'break') else 1900), 0.09, (i - 1.5) * 0.4)
+            tr.add('sub', b0, bass(r - 24, 8 * tr.spb, 140, 'sine'), 0.1 if sec != 'intro' else 0.06)
+        # 琶音：十六分音符，前奏里滤波器慢慢打开，尾声里慢慢合上
+        cut = {'intro': 700 + 1600 * u, 'outro': 2300 - 1600 * u, 'break': 1400}.get(sec, 2300)
+        pat = [0, 2, 3, 1, 2, 3, 0, 2]
+        for e in range(16):
+            if sec == 'break' and e % 2: continue
+            m = notes[pat[e % 8] % len(notes)] + 24 + (12 if e % 16 == 14 else 0)
+            tr.add('arp', b0 + e * 0.25, sqpluck(m, 0.12, cut), 0.075, 0.3 if e % 2 else -0.3)
+        # 贝斯：八分（贝斯段）→ 十六分脉冲（主题段）
+        if sec in ('build', 'main', 'main2'):
+            step = 0.5 if sec == 'build' else 0.25
+            for e in range(int(4 / step)):
+                if sec != 'build' and e % 8 == 7: continue
+                m = r - 12 + (12 if (sec != 'build' and e % 4 == 2) else 0)
+                tr.add('bass', b0 + e * step, synthbass(m, step * tr.spb * 0.85, 500 if sec == 'build' else 650), 0.24)
+        # 鼓：半速的感觉（底鼓 1、2.5 拍，门限军鼓在第 3 拍），镲很轻
+        if sec in ('main', 'main2'):
+            for bt in (0, 1.5) if bar % 2 == 0 else (0, 1.5, 2.75): tr.add('kick', b0 + bt, hp(kick(0.9), 45), 0.4)
+            tr.add('snare', b0 + 2, gated_snare(0.8), 0.32)
+            for e in range(8): tr.add('hat', b0 + e * 0.5 + 0.25 * (e % 2 == 1 and bar % 4 == 3), hat(0.22 if e % 2 else 0.12), 0.32, 0.25)
+            if bar % 8 == 7: [tr.add('snare', b0 + 3 + i * 0.25, gated_snare(0.35 + 0.1 * i), 0.18) for i in range(4)]
+        elif sec == 'build':
+            tr.add('kick', b0, hp(kick(0.7), 45), 0.32)
+            if bar >= 12: [tr.add('hat', b0 + e * 0.5, hat(0.15), 0.25, 0.25) for e in range(8)]
+        # 故障间奏：数据故障声、收音机杂讯、偶尔一声往下掉的次低音
+        if sec == 'break':
+            if rng.random() < 0.7: tr.add('glitch', b0 + rng.choice([1.5, 2.75, 3.25]), glitch(rng.uniform(0.15, 0.35)), 0.06, rng.uniform(-0.6, 0.6))
+            if bar % 4 == 0:
+                n_ = int(SR * 1.5); t_ = tt(n_); drop = np.sin(2 * np.pi * np.cumsum(70 * np.exp(-t_ * 1.2) + 30) / SR) * np.exp(-t_ * 2)
+                tr.add('sub', b0, drop, 0.16)
+        if bar % 8 == 0 and sec in ('main', 'main2'):          # 段落开头一记往下掉的次低音
+            n_ = int(SR * 1.2); t_ = tt(n_); tr.add('sub', b0, np.sin(2 * np.pi * np.cumsum(90 * np.exp(-t_ * 2) + 35) / SR) * np.exp(-t_ * 2.5), 0.14)
+    # 零的主题：CS-80 铜管独奏（主题段），升八度再来（第二个主题段），间奏里方波拨弦奏半句
+    def theme_at(start, root, gain, inst, pan=0.0):
+        b = start
+        for iv, d in THEME: tr.add('lead', b, inst(root + iv, d * tr.spb * 0.95), gain, pan); b += d
+    lead_brass = lambda m, d: brass(m, d, 0.06, 0.7, 2400, 0.22)
+    theme_at(2 * 32, 69, 0.15, lead_brass); theme_at(2 * 32 + 16, 69, 0.15, lead_brass)
+    theme_at(4 * 32, 81, 0.12, lead_brass); theme_at(4 * 32 + 16, 81, 0.12, lead_brass)
+    theme_at(4 * 32, 69, 0.06, lambda m, d: brass(m, d, 0.06, 0.7, 1600, 0.15), -0.2)
+    b = 3 * 32 + 8
+    for iv, d in THEME[:5]: tr.add('lead', b, sqpluck(81 + iv, d * tr.spb * 0.5, 2200), 0.08, 0.2); b += d
+    delay_bus(tr, 'arp', 0.75 * tr.spb, 0.38, 4, 0.5)
+    delay_bus(tr, 'lead', 0.75 * tr.spb, 0.35, 4, 0.45)
+    n = tr.L; t = tt(n)
+    tr.buf('rain')[:n] += np.stack([lp(hp(noise(n), 1200), 5000), lp(hp(noise(n), 1200), 5000)], 1) * 0.014
+    hum = 0.0018 * (np.sin(2 * np.pi * 60 * t) + 0.6 * np.sin(2 * np.pi * 120 * t))
+    tr.buf('rain')[:n] += np.stack([hum, hum], 1)                # 霓虹灯管的电流声
+    sends = {'brass': (1, 0.8), 'sub': (1, 0.0), 'arp': (1, 0.45), 'bass': (1, 0.03), 'kick': (1, 0.05), 'snare': (1, 0.35),
+             'hat': (1, 0.1), 'glitch': (1, 0.5), 'lead': (1, 0.75), 'rain': (1, 0)}
+    y = tr.render(sends, duck=['brass', 'bass', 'arp'], master_lp=7000, width=1.2, rev_len=5.0, rev_decay=1.2, rev_lp=5000, rev_gain=0.03)
+    return tape(y, 2.0)
+
+def T_loading2():   # 加载画面（赛博朋克版）：A 小调 84 拍，16 小节。零的备份在重启：心跳、越来越密的方波数据琶音、
+                    # 调制解调器似的数据啁啾、偶尔的数据故障声、低处的铜管长音，最后一句铜管主题
+    tr = Track(84); rng = np.random.default_rng(31)
+    for bar in range(16):
+        r, k = CYBER_PROG[(bar // 2) % 4]; b0 = bar * 4
+        notes = CN(r, k)
+        if bar % 2 == 0:
+            for i, m in enumerate(notes[:3]): tr.add('brass', b0, brass(m, 8 * tr.spb, 1.5, 2.4, 1100), 0.07, (i - 1) * 0.4)
+            tr.add('sub', b0, bass(r - 24, 8 * tr.spb, 150, 'sine'), 0.06)
+        for bt in (0, 0.42): tr.add('beat', b0 + bt, hp(kick(0.5 if bt == 0 else 0.32, 0.35), 55), 0.22)   # 心跳
+        dens = 0.3 + 0.55 * min(1.0, bar / 10)                   # 数据琶音：越来越密，像记忆一块块读回来
+        for e in range(16):
+            if rng.random() < dens:
+                m = notes[(e * 3 + bar) % len(notes)] + 24 + (12 if e % 8 == 7 else 0)
+                tr.add('data', b0 + e * 0.25, sqpluck(m, 0.08, 1400 + 600 * min(1.0, bar / 10)), 0.07, ((e % 4) - 1.5) * 0.3)
+        if rng.random() < 0.5:                                   # 数据啁啾：很短的扫频方波
+            n_ = int(SR * 0.09); t_ = tt(n_); f_ = 1200 + 1800 * t_ / 0.09
+            tr.add('chirp', b0 + rng.choice([1.75, 2.5, 3.5]), np.sign(np.sin(2 * np.pi * np.cumsum(f_) / SR)) * np.exp(-t_ * 20), 0.02, rng.uniform(-0.5, 0.5))
+        if bar % 4 == 3: tr.add('glitch', b0 + 3.25, glitch(0.2), 0.04, 0.3)
+    b = 48
+    for iv, d in THEME: tr.add('lead', b, brass(69 + iv, d * tr.spb * 0.95, 0.06, 0.7, 2000, 0.2), 0.11, 0.0); b += d
+    delay_bus(tr, 'data', 0.75 * tr.spb, 0.35, 3, 0.45)
+    n = tr.L; t = tt(n)
+    hum = 0.002 * (np.sin(2 * np.pi * 60 * t) + 0.6 * np.sin(2 * np.pi * 120 * t))
+    tr.buf('room')[:n] += np.stack([hum, hum], 1)
+    tr.buf('room')[:n] += np.stack([lp(hp(noise(n), 1500), 5000), lp(hp(noise(n), 1500), 5000)], 1) * 0.007
+    return tr.render({'brass': (1, 0.7), 'sub': (1, 0.0), 'beat': (1, 0.1), 'data': (1, 0.5), 'chirp': (1, 0.4), 'glitch': (1, 0.5), 'lead': (1, 0.7), 'room': (1, 0)},
+                     master_lp=6500, rev_len=3.5, rev_decay=1.7, rev_lp=5000)
+
+
+TRACK_SR = {'area1_calm': 22050, 'area1_combat': 22050, 'title': 22050}
 TRACKS = {
-    'title': T_title, 'clinic': T_clinic, 'area1_calm': lambda: area1_v2(False), 'area1_combat': lambda: area1_v2(True),
+    'loading': T_loading2, 'title': T_title3, 'clinic': T_clinic, 'area1_calm': lambda: area1_v2(False), 'area1_combat': lambda: area1_v2(True),
     'dragon': T_dragon, 'foundry': T_foundry, 'sunken': T_sunken, 'biodome': T_biodome, 'tower': T_tower,
     'deepweb': T_deepweb, 'boss': lambda: T_boss(False), 'boss_final': lambda: T_boss(True),
 }

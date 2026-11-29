@@ -10,7 +10,7 @@ namespace NeonDrift.EditorTools
     /// <summary>
     /// 把编译结果和 Console 里的警告 / 报错同步写到项目的 Logs 文件夹：
     ///   Logs/compile.txt  最近一次编译的错误和警告
-    ///   Logs/console.txt  最近一次进入 Play 以来的报错
+    ///   Logs/console.txt  最近一次进入 Play 以来的报错，以及以「[状态]」开头的普通日志（音乐切换等，方便确认运行时状态）
     /// 方便协作者（包括 Claude）不打开编辑器也能看到问题。Logs 文件夹不会提交到 Git。
     /// </summary>
     [InitializeOnLoad]
@@ -46,7 +46,7 @@ namespace NeonDrift.EditorTools
             };
             Application.logMessageReceivedThreaded += (condition, stack, type) =>
             {
-                if (type == LogType.Log) return;
+                if (type == LogType.Log && !condition.StartsWith("[状态]")) return;
                 Write(ConsoleFile, $"[{DateTime.Now:HH:mm:ss}] {type}: {condition}\n{(type == LogType.Warning ? "" : stack)}\n", true);
             };
             Write(CompileFile, $"# editor domain loaded {DateTime.Now:yyyy-MM-dd HH:mm:ss} (all scripts compiled)\n", true);

@@ -12,12 +12,17 @@ namespace NeonDrift
     {
         static readonly List<Projectile> all = new List<Projectile>();
 
+        /// <summary>子弹画出来放大几倍（只是外观，判定半径不变）。投掷的冷兵器不放大：落地后变成地上的那把，大小要对得上。</summary>
+        public const float VisualScale = 1.5f;
+        static bool IsThrownKind(string k) => k == "knife" || k == "shuriken" || k == "chakram" || k == "javelin" || k == "caltrop";
+        float visScale = 1f;
+
         public Team team;
         // 稀有武器的特殊效果（由 PlayerController 在生成后设置）
         public float homing;      // 追踪：每秒最多转多少度
         public int chain;         // 命中后电弧跳几个敌人
         public float burn;        // 点燃：每秒伤害
-        public WeaponDef weapon;  // 玩家的子弹：哪把枪打的（命中时按这把枪的暴击率判定暴击）
+        [System.NonSerialized] public WeaponDef weapon;  // 玩家的子弹：哪把枪打的（命中时按这把枪的暴击率判定暴击）
         Vector2 dir;
         float speed, damage, life, maxLife, radius, explode, explodeDamage;
         int bounces, pierce;
@@ -29,7 +34,7 @@ namespace NeonDrift
         float age, emitT;
         static bool Loops(string k) => k == "smart" || k == "stinger" || k == "missile" || k == "orb" || k == "ember" || k == "shuriken" || k == "chakram" || k == "caltrop";
         /// <summary>投掷冷兵器：飞完之后变成地上可以捡回来的东西。</summary>
-        public WeaponDef retrieve;
+        [System.NonSerialized] public WeaponDef retrieve;   // 投掷物：落地后能捡回的那把
         bool returning;
         public void SetLife(float t) { life = maxLife = t; }
 
@@ -63,11 +68,13 @@ namespace NeonDrift
             p.sr.color = color;
             p.sr.sortingOrder = 5000;
             go.transform.right = p.dir;
+            p.visScale = IsThrownKind(kind) ? 1f : VisualScale;
+            go.transform.localScale = new Vector3(p.visScale, p.visScale, 1f);
             if (trailPx > 0f)
             {
                 var tr = go.AddComponent<TrailRenderer>(); // 很短很细的光尾
                 tr.time = kind == "sniper" ? 0.09f : 0.035f;
-                tr.startWidth = trailPx / Sprites.PPU; tr.endWidth = 0f;
+                tr.startWidth = trailPx * p.visScale / Sprites.PPU; tr.endWidth = 0f;
                 tr.sharedMaterial = Glow.MeshMat();
                 var tc = color; tc.a = 0.5f;
                 tr.startColor = tc; tr.endColor = new Color(color.r, color.g, color.b, 0f);
@@ -118,7 +125,7 @@ namespace NeonDrift
             if (frames.Length > 1 && Loops(kind)) sr.sprite = frames[Mathf.FloorToInt(age * 18f) % frames.Length];   // 导弹尾焰、电球：按时间循环
             else if (frames.Length > 1)                                               // 火焰、电弧：按飞行进度换帧
                 sr.sprite = frames[Mathf.Min(frames.Length - 1, Mathf.FloorToInt(u * frames.Length * (kind == "bolt" ? 4f : 1f)) % frames.Length)];
-            if (kind == "flame") { transform.localScale = Vector3.one * (1f + u * 1.4f); var c = color; c.a = 1f - u * 0.7f; sr.color = c; speed *= 1f - dt * 2.5f; }
+            if (kind == "flame") { transform.localScale = Vector3.one * visScale * (1f + u * 1.4f); var c = color; c.a = 1f - u * 0.7f; sr.color = c; speed *= 1f - dt * 2.5f; }
             if (life <= 0f) { if (explode > 0f) Explode(transform.position); Finish(transform.position, false); Destroy(gameObject); return; }
 
             Vector2 pos = transform.position;
@@ -167,9 +174,7 @@ namespace NeonDrift
                             HitFx(hit.point);
                             Effects.Flash(hit.point, color, kind == "rail" ? 3.5f : 2.2f, 1.2f, 0.07f);
                         }
-                        bool heavy = kind == "sniper" || kind == "rail" || kind == "slug";
-                        if (team == Team.Player) CameraRig.Shake(heavy ? 0.12f : 0.05f);
-                        if (team == Team.Player && heavy) { GameRoot.Hitstop(0.03f); CameraRig.Kick(dir, 0.07f); }
+                        if (team == Team.Player) HitFeel.BulletHit(kind, dir);                     // 震屏；重武器加停顿和镜头顶
                     }
                     if (pierce > 0) { pierce--; hitOnce.Add(h); continue; }               // 穿透：继续飞
                     Finish(hit.point - dir * 0.2f, false);

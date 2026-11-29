@@ -1,6 +1,6 @@
 # NEON DRIFT 项目协作规则
 
-- 这是 2D 像素赛博朋克肉鸽游戏《NEON DRIFT 霓虹漂流》的设计仓库，目前只有设计文档，暂不写代码。
+- 这是 2D 像素赛博朋克肉鸽游戏《NEON DRIFT 霓虹漂流》的仓库：Unity 工程（Unity 6000.6）+ 设计文档。代码结构和约定见 `Assets/NeonDrift/Scripts/README.md`。
 - 主文档：`NEON-DRIFT-世界观与设定.md`（世界观、剧情、势力、区域、玩法设计、美术方向）。
 - 每次修改文档后：先 `git pull --rebase` 拉取同学的最新提交，再提交并 push 到 `main`。
 - 提交说明用中文，写清楚改了哪一部分，例如「玩法设计：调整武器稀有度掉落率」。

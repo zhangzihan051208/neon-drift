@@ -1,0 +1,32 @@
+# 代码地图
+
+改代码前先看这里：东西放在哪、新东西该放哪。
+
+| 文件夹 | 放什么 |
+|---|---|
+| `Core/` | 启动和全局：GameRoot（入口、停顿 / 慢动作）、镜头、设置、多语言、音效 Sfx、音乐 Music、WAV 解码 Wav、精灵 / 材质工具 |
+| `Combat/` | 战斗通用：生命 Health、子弹 Projectile、武器表 Weapons、像素特效 PixelFx、光效 Effects、**打击手感 HitFeel**、受击形变 HitPunch、战斗痕迹 Debris |
+| `Enemies/` | 敌人基类 Enemy 和各种敌人 |
+| `Player/` | 零：PlayerController（按职责拆成几个文件，见下）、外观 ZeroVisual、增益 Buffs、骇入 Hacker、协议 Protocols |
+| `UI/` | 开机加载画面 LoadingScreen、菜单 Menus、HUD |
+| `World/` | 房间、地图、道具、掉落、场景物件 |
+
+## PlayerController 的拆分（partial class）
+
+| 文件 | 管什么 |
+|---|---|
+| `PlayerController.cs` | 字段、生成、输入、移动、闪移、朝向、完美闪避 |
+| `.Shooting.cs` | 开火、各武器开火附带效果、换弹、没子弹 / 没电 |
+| `.Melee.cs` | 近战判定和伤害、刀光、挥砍时武器大小和颜色、近战奖励 |
+| `.HeldWeapon.cs` | 手上那把武器的显示、枪口位置 |
+| `.Inventory.cs` | 武器槽、切枪、捡 / 丢武器、负重 |
+| `.Stats.cs` | 暴击、增益、受伤减免、护甲 |
+
+## 约定
+
+- **手感数值集中放**：命中 / 击杀 / 后坐 / 停顿 / 镜头顶 / 震动的数字只写在 `HitFeel.cs` 的参数表里，别的地方调用 `HitFeel.xxx`，不要再到处写 `GameRoot.Hitstop(0.05f)`。
+- **一个文件一件事**：一个文件超过 ~500 行、或者同时管两件不相关的事，就拆（PlayerController 用 partial class 拆的方式可以照搬）。
+- **不复制粘贴**：两处出现同样的十几行，就提成一个方法（例：WAV 解码只在 `Wav.cs`；三种近战共用 `MeleeHitArc`）。
+- **注释写「为什么」**：中文，`/// <summary>` 写这个东西干什么、参考了什么；改了行为要顺手改注释，过期注释直接删。
+- **不用的代码删掉**，不要留开关注释掉。
+- 代码里给玩家看的文字写英文，翻译放 `StreamingAssets/Lang/zh.tsv`。

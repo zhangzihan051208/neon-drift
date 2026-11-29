@@ -38,6 +38,7 @@ namespace NeonDrift
             gameObject.AddComponent<Menus>();
             StartRun();
             Menus.I.ShowTitle();                                  // 先进开始页面
+            gameObject.AddComponent<LoadingScreen>();             // 开机加载画面盖在开始页面上，音乐和音效读完再淡出
         }
 
         public void StartRun()
@@ -74,12 +75,6 @@ namespace NeonDrift
             else if (room.Kind == RoomKind.Event) GreyboxHUD.Message($"Event: {room.EventName}", 2.5f);
             else if (room.Kind == RoomKind.Signal) { }                                     // 幽灵频道房：入侵台词由房间自己显示
             else if (room.Index > 1) GreyboxHUD.Message($"Room {room.Index}", 1.5f);
-        }
-
-        public void OnRunComplete()
-        {
-            RunComplete = true;
-            GreyboxHUD.Message("End of the demo run. Press R for a new route", 999f);
         }
 
         public void OnPlayerDied()

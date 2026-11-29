@@ -22,6 +22,7 @@ namespace NeonDrift
         protected override Vector2Int BodyPixels => new Vector2Int(32, 48);
         protected override float KnockbackTaken => 1.5f;
         protected override float HitStunTaken => 0.04f;
+        protected override bool Metal => true;
 
         protected override void OnBuilt()
         {
