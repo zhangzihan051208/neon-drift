@@ -108,6 +108,8 @@ namespace NeonDrift
         readonly Dictionary<string, float[][]> grips = new Dictionary<string, float[][]>();
         /// <summary>正在播挥砍动作（这时手上那层武器图不画，刀已经画在人物图上）。</summary>
         public bool Slashing => slashT >= 0f;
+        /// <summary>用画在动作图里的刀光层（melee_vfx / melee_hfx）。现在关掉：刀光按每一刀的实际判定扇形现画，各方向一样大。</summary>
+        public static bool UseBakedTrail = false;
 
         /// <summary>
         /// 播一刀挥砍：horizontal 为横劈，否则竖劈，方向取最近的八方向。人物图里手是空的，
@@ -124,6 +126,7 @@ namespace NeonDrift
             string size = weaponPx <= 25f ? "" : weaponPx <= 50f ? "m" : weaponPx <= 72f ? "l" : "xl";
             slashFxKey = (horizontal ? "melee_hfx" : "melee_vfx") + size + "_" + d8;
             if (!anims.ContainsKey(slashFxKey)) slashFxKey = (horizontal ? "melee_hfx_" : "melee_vfx_") + d8;
+            if (!UseBakedTrail) slashFxKey = null;                              // 刀光改由 PlayerController 按实际判定范围画
             slashTint = tint;
             slashFrame = SlashSeq[0];
             slashT = 0f;
@@ -303,7 +306,7 @@ namespace NeonDrift
             // 刀光层：挥砍时跟着人物同一帧显示，其余时候清空
             if (slashFx != null)
             {
-                bool on = Slashing && anims.TryGetValue(slashFxKey, out var fxa) && slashFrame < fxa.Length;
+                bool on = Slashing && slashFxKey != null && anims.TryGetValue(slashFxKey, out var fxa) && slashFrame < fxa.Length;
                 slashFx.sprite = on ? anims[slashFxKey][slashFrame] : null;
                 slashFx.color = slashTint;
                 slashFx.sortingLayerID = body.sortingLayerID;

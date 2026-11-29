@@ -6,7 +6,7 @@ namespace NeonDrift
     public static class GameSettings
     {
         public static string Language = "en";
-        public static float Master = 1f, Weapons = 1f, Effects = 1f, Ambience = 1f;   // 0–1
+        public static float Master = 1f, Weapons = 1f, Effects = 1f, Ambience = 1f, MusicVol = 1f;   // 0–1
         public static float Shake = 1f;                                                 // 屏幕震动强度 0–1
         public static bool Fullscreen = true, VSync = true;
 
@@ -20,6 +20,7 @@ namespace NeonDrift
             Weapons = PlayerPrefs.GetFloat("nd.vol.weapons", 1f);
             Effects = PlayerPrefs.GetFloat("nd.vol.effects", 1f);
             Ambience = PlayerPrefs.GetFloat("nd.vol.ambience", 1f);
+            MusicVol = PlayerPrefs.GetFloat("nd.vol.music", 1f);
             Shake = PlayerPrefs.GetFloat("nd.shake", 1f);
             Fullscreen = PlayerPrefs.GetInt("nd.fullscreen", Screen.fullScreen ? 1 : 0) == 1;
             VSync = PlayerPrefs.GetInt("nd.vsync", 1) == 1;
@@ -33,6 +34,7 @@ namespace NeonDrift
             PlayerPrefs.SetFloat("nd.vol.weapons", Weapons);
             PlayerPrefs.SetFloat("nd.vol.effects", Effects);
             PlayerPrefs.SetFloat("nd.vol.ambience", Ambience);
+            PlayerPrefs.SetFloat("nd.vol.music", MusicVol);
             PlayerPrefs.SetFloat("nd.shake", Shake);
             PlayerPrefs.SetInt("nd.fullscreen", Fullscreen ? 1 : 0);
             PlayerPrefs.SetInt("nd.vsync", VSync ? 1 : 0);
@@ -43,7 +45,7 @@ namespace NeonDrift
         public static void Apply(bool display = true)
         {
             if (Loc.Lang != Language) Loc.SetLang(Language);
-            Sfx.UserMaster = Master; Sfx.UserWeapons = Weapons; Sfx.UserEffects = Effects; Sfx.SetAmbience(Ambience);
+            Sfx.UserMaster = Master; Sfx.UserWeapons = Weapons; Sfx.UserEffects = Effects; Sfx.SetAmbience(Ambience); Music.UserMusic = MusicVol;
             QualitySettings.vSyncCount = VSync ? 1 : 0;
             if (display && Screen.fullScreen != Fullscreen) Screen.fullScreen = Fullscreen;
         }

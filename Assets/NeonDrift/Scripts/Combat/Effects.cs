@@ -18,6 +18,21 @@ namespace NeonDrift
             }
         }
 
+        /// <summary>顺着一个方向喷的火花（命中时往受击方向飞），spread：左右散开的角度。</summary>
+        public static void SparksDir(Vector2 pos, Vector2 dir, Color color, int count, float speed, float spread)
+        {
+            float a0 = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
+            for (int i = 0; i < count; i++)
+            {
+                var sr = Sprites.Make(null, "Spark", Sprites.Box(2, 2), color, 6000, pos);
+                sr.sharedMaterial = Glow.Mat();
+                var f = sr.gameObject.AddComponent<Fader>();
+                float a = (a0 + Random.Range(-spread, spread) * 0.5f) * Mathf.Deg2Rad;
+                f.velocity = new Vector2(Mathf.Cos(a), Mathf.Sin(a)) * Random.Range(speed * 0.5f, speed);
+                f.life = f.maxLife = Random.Range(0.08f, 0.16f);
+            }
+        }
+
         public static void Burst(Vector2 pos, Color color)
         {
             Sparks(pos, color, 14, 7f);

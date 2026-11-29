@@ -96,7 +96,13 @@ namespace NeonDrift
 
             hp = gameObject.AddComponent<Health>();
             hp.Init(Team.Enemy, MaxHp);
-            hp.Damaged += (amt, dir) => { stun = Mathf.Max(stun, HitStunTaken); rb.linearVelocity = dir.normalized * KnockbackTaken; };
+            var punch = gameObject.AddComponent<HitPunch>();
+            float halfW = bw / (float)Sprites.PPU * 0.5f;
+            hp.Damaged += (amt, dir) =>
+            {
+                stun = Mathf.Max(stun, HitStunTaken); rb.linearVelocity = dir.normalized * KnockbackTaken;
+                HitFeel.EnemyHit(punch, amt, hp.max, dir, Center, halfW, baseColor);      // 打击手感：身体形变 + 顺向火花 + 手柄震动
+            };
             hp.Died += Die;
             OnBuilt();
         }

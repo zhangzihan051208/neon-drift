@@ -20,6 +20,7 @@ namespace NeonDrift
         Rect bounds;
         Vector3 vel;
         float shake;
+        Vector2 kick;           // 打击时镜头顺着攻击方向顶一下，很快回来
         Vector3 smoothPos;      // 没取整的镜头位置；平滑跟随用它算，显示时再对齐到像素格
 
         public static void Setup()
@@ -68,6 +69,14 @@ namespace NeonDrift
             if (I != null) I.shake = Mathf.Max(I.shake, amount * GameSettings.Shake);
         }
 
+        /// <summary>镜头顺着 dir 顶一下（amount 世界单位，0.1 ≈ 3 像素），比随机抖动更有「打中了」的方向感。</summary>
+        public static void Kick(Vector2 dir, float amount)
+        {
+            if (I == null || dir.sqrMagnitude < 1e-4f) return;
+            var k = dir.normalized * amount * GameSettings.Shake;
+            if (k.sqrMagnitude > I.kick.sqrMagnitude) I.kick = k;
+        }
+
         void LateUpdate()
         {
             if (target == null) return;
@@ -81,6 +90,12 @@ namespace NeonDrift
             {
                 p += (Vector3)(Random.insideUnitCircle * shake);
                 shake = Mathf.MoveTowards(shake, 0f, Time.unscaledDeltaTime * 2.5f);
+            }
+            if (kick.sqrMagnitude > 1e-6f)
+            {
+                p += (Vector3)kick;
+                kick *= Mathf.Exp(-Time.unscaledDeltaTime * 22f);
+                if (kick.sqrMagnitude < 1e-6f) kick = Vector2.zero;
             }
             // 对齐到像素格：镜头停在半个像素上时，护栏这类 3–4 像素的细线会忽粗忽细地闪
             float u = 1f / Sprites.PPU;

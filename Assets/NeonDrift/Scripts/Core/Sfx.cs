@@ -48,7 +48,7 @@ namespace NeonDrift
         }
 
         /// <summary>读 16 bit PCM 的 WAV。</summary>
-        static AudioClip LoadWav(byte[] b, string name)
+        internal static AudioClip LoadWav(byte[] b, string name)
         {
             if (b.Length < 44 || b[0] != 'R' || b[1] != 'I' || b[2] != 'F' || b[3] != 'F') return null;
             int ch = 1, sr = 44100, bits = 16, pos = 12, dataPos = -1, dataLen = 0;
@@ -106,6 +106,8 @@ namespace NeonDrift
                 if (v <= 0.01f) return;
                 pan = Mathf.Clamp(d.x / 14f, -0.45f, 0.45f);
             }
+            if (IsWeapon(name) || name == "enemy_hit") Music.Duck(0.3f);                // 打斗声响起时音乐让一让，不盖住打击声
+            else if (name == "enemy_death" || name == "explosion" || name == "hurt") Music.Duck(0.45f);
             var src = pool[next]; next = (next + 1) % pool.Length;
             int k = Random.Range(0, list.Count);                    // 不和上一次挑到同一个变体
             if (list.Count > 1 && lastVariant.TryGetValue(name, out var pk) && k == pk) k = (k + 1 + Random.Range(0, list.Count - 1)) % list.Count;

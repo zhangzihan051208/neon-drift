@@ -81,6 +81,7 @@ namespace NeonDrift
                     Slider("Master Volume", () => GameSettings.Master, v => GameSettings.Master = v);
                     Slider("Weapon Volume", () => GameSettings.Weapons, v => GameSettings.Weapons = v);
                     Slider("Effects Volume", () => GameSettings.Effects, v => GameSettings.Effects = v);
+                    Slider("Music Volume", () => GameSettings.MusicVol, v => GameSettings.MusicVol = v);
                     Slider("Ambience (Rain)", () => GameSettings.Ambience, v => GameSettings.Ambience = v);
                     Slider("Screen Shake", () => GameSettings.Shake, v => GameSettings.Shake = v);
                     Toggle("Fullscreen", () => GameSettings.Fullscreen, v => GameSettings.Fullscreen = v);

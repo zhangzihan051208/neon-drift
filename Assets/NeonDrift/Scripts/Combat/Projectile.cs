@@ -157,7 +157,7 @@ namespace NeonDrift
                     if (h.Damage(dmg, dir, kind == "flame" || kind == "ember" ? DamageKind.Fire : kind == "bolt" || kind == "orb" ? DamageKind.Shock : DamageKind.Bullet))
                     {
                         if (isCrit) shooter.OnCrit(hit.point, he);
-                        else if (team == Team.Player) Sfx.Play("enemy_hit", 0.7f, hit.point, 0.1f, 0.05f);
+                        else if (team == Team.Player) Sfx.Play("enemy_hit", 0.85f, hit.point, 0.1f, 0.05f);
                         if (kind == "javelin" && he != null) he.Paralyze(1f);                       // 标枪：钉住
                         if (burn > 0f) Burning.Apply(h, burn, color);
                         if (chain > 0) Chain(hit.point, h, chain, damage * 0.6f, color, team);
@@ -167,7 +167,9 @@ namespace NeonDrift
                             HitFx(hit.point);
                             Effects.Flash(hit.point, color, kind == "rail" ? 3.5f : 2.2f, 1.2f, 0.07f);
                         }
-                        if (team == Team.Player) CameraRig.Shake(kind == "sniper" || kind == "rail" || kind == "slug" ? 0.12f : 0.05f);
+                        bool heavy = kind == "sniper" || kind == "rail" || kind == "slug";
+                        if (team == Team.Player) CameraRig.Shake(heavy ? 0.12f : 0.05f);
+                        if (team == Team.Player && heavy) { GameRoot.Hitstop(0.03f); CameraRig.Kick(dir, 0.07f); }
                     }
                     if (pierce > 0) { pierce--; hitOnce.Add(h); continue; }               // 穿透：继续飞
                     Finish(hit.point - dir * 0.2f, false);

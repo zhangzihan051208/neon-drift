@@ -586,21 +586,18 @@ namespace NeonDrift
             float meleeBurn = BurnDps(w) + 1.2f * N("e_blade") * dmgMul;
             if (w.melee == 3)
             {
-                // 突刺：朝瞄准方向刺出一条直线，线上的敌人全都中，还能戳掉正面飞来的子弹；人往前跟一小步
+                // 突刺类：现在和刀一样挥（扇形判定），人往前跟一小步
                 swingFlip = !swingFlip;
-                int lpx = Mathf.RoundToInt(range * Sprites.PPU);
-                Vector2 start = chest + AimDir * 0.25f + (w.fx == "twin" ? Vector2.Perpendicular(AimDir) * (swingFlip ? 0.1f : -0.1f) : Vector2.zero);
                 // 和刀一样：人物播竖劈 / 横劈（武器拿在手上、带刀光）；没有动作图时用原来的突刺光
-                bool bodySlash = visual != null && visual.PlaySlash(swingFlip, AimDir, SlashTint(w), SlashReach(w));
-                if (!bodySlash) PixelFx.Play(PixelFx.Thrust(lpx, w.fx == "twin", w.fx == "lance"), start, ang, w.color, w.fx == "twin" ? 34f : 26f, 6000, false, transform);
+                visual?.PlaySlash(swingFlip, AimDir, SlashTint(w), SlashReach(w));
+                MeleeArcFx(w, chest, ang, range);
                 if (w.fx == "lance") PixelFx.Play(PixelFx.Zap(6), chest + AimDir * range, 0f, w.color, 24f);
                 rb.linearVelocity += AimDir * 5f;
                 foreach (var e in Enemy.All.ToArray())
                 {
                     if (e == null || e.Allied) continue;
                     Vector2 d = (Vector2)e.transform.position + Vector2.up * 0.7f - chest;
-                    float along = Vector2.Dot(d, AimDir), side = Mathf.Abs(d.x * AimDir.y - d.y * AimDir.x);
-                    if (along < -0.2f || along > range + 0.35f || side > w.width + 0.35f) continue;
+                    if (!InMeleeArc(d, range, w.arc)) continue;                            // 和刀一样：扇形判定
                     var h = e.GetComponent<Health>();
                     if (h != null && h.Damage(CritDamage(w, e, meleeDmg, out bool crit), AimDir))
                     {
@@ -614,23 +611,22 @@ namespace NeonDrift
                         PixelFx.Play(PixelFx.Impact(4), (Vector2)e.transform.position + Vector2.up * 0.8f, 0f, w.color, 28f);
                     }
                 }
-                int cut = Projectile.CutInArc(chest, AimDir, range + 0.4f, 40f, Team.Player);
+                int cut = Projectile.CutInArc(chest, AimDir, range + 0.5f, w.arc + 20f, Team.Player);
                 if (cut > 0) Effects.Flash(chest + AimDir, Color.white, 2f, 1f, 0.05f);
                 CameraRig.Shake(hits > 0 ? w.shake * 2f : w.shake);
-                if (hits > 0) GameRoot.Hitstop(0.025f);
+                if (hits > 0) { GameRoot.Hitstop(0.045f); CameraRig.Kick(AimDir, 0.08f); }
             }
             else if (w.melee == 1)
             {
                 swingFlip = !swingFlip;
-                int rpx = Mathf.RoundToInt(range * Sprites.PPU * 0.85f);
                 // 人物播挥砍动作：竖劈、横劈轮流（刀和冷色刀光都画在人物图上）；没有动作图时用原来的程序刀光
-                bool bodySlash = visual != null && visual.PlaySlash(swingFlip, AimDir, SlashTint(w), SlashReach(w));
-                if (!bodySlash) SlashFx(w, chest, ang, rpx);
+                visual?.PlaySlash(swingFlip, AimDir, SlashTint(w), SlashReach(w));
+                MeleeArcFx(w, chest, ang, range);
                 foreach (var e in Enemy.All.ToArray())
                 {
                     if (e == null || e.Allied) continue;
                     Vector2 d = (Vector2)e.transform.position + Vector2.up * 0.7f - chest;
-                    if (d.magnitude > range + 0.3f || Vector2.Angle(AimDir, d) > w.arc * 0.5f) continue;
+                    if (!InMeleeArc(d, range, w.arc)) continue;
                     var h = e.GetComponent<Health>();
                     if (h != null && h.Damage(CritDamage(w, e, meleeDmg, out bool crit), d.normalized))
                     {
@@ -648,22 +644,23 @@ namespace NeonDrift
                 int cut = Projectile.CutInArc(chest, AimDir, range + 0.5f, w.arc + 20f, Team.Player, reflect: w.signature);
                 if (cut > 0) Effects.Flash(chest + AimDir, Color.white, 2.5f, 1.2f, 0.06f);
                 CameraRig.Shake(hits > 0 ? w.shake * 2f : w.shake);
-                if (hits > 0) GameRoot.Hitstop(0.03f);
+                if (hits > 0) { GameRoot.Hitstop(0.05f); CameraRig.Kick(AimDir, 0.09f); }
             }
             else
             {
                 swingFlip = !swingFlip;
                 visual?.PlaySlash(swingFlip, AimDir, SlashTint(w), SlashReach(w));  // 钝器：和刀一样竖劈、横劈轮流，落点照样砸出冲击波
+                MeleeArcFx(w, chest, ang, range);
                 Vector2 at = (Vector2)transform.position + AimDir * range * 0.75f + Vector2.up * 0.1f;
                 int rpx = Mathf.RoundToInt(range * Sprites.PPU * 0.9f);
                 SmashFx(w, at, ang, rpx);
-                int cutB = Projectile.CutInArc(at + Vector2.up * 0.8f, AimDir, range + 0.4f, 360f, Team.Player);      // 钝器：砸地的冲击把周围的子弹震碎
+                int cutB = Projectile.CutInArc(chest, AimDir, range + 0.5f, w.arc + 20f, Team.Player);               // 和刀一样的扇形里的子弹被震碎
                 if (cutB > 0) Effects.Flash(at + Vector2.up * 0.8f, Color.white, 2f, 1f, 0.05f);
                 foreach (var e in Enemy.All.ToArray())
                 {
                     if (e == null || e.Allied) continue;
-                    Vector2 d = (Vector2)e.transform.position - at;
-                    if (d.magnitude > range) continue;
+                    Vector2 d = (Vector2)e.transform.position + Vector2.up * 0.7f - chest;
+                    if (!InMeleeArc(d, range, w.arc)) continue;                            // 和刀一样：扇形判定
                     var h = e.GetComponent<Health>();
                     if (h != null && h.Damage(CritDamage(w, e, meleeDmg, out bool crit), (d.sqrMagnitude > 0.001f ? d.normalized : AimDir) * 2f))
                     {
@@ -679,10 +676,35 @@ namespace NeonDrift
                     }
                 }
                 CameraRig.Shake(w.shake);
-                GameRoot.Hitstop(hits > 0 ? 0.06f : 0.025f);
+                GameRoot.Hitstop(hits > 0 ? 0.07f : 0.025f);
+                if (hits > 0) CameraRig.Kick(AimDir, 0.12f);
             }
-            if (hits > 0) Sfx.Play(w.melee == 2 ? "blunt_hit" : "melee_hit", 1f, null, 0.08f);
+            if (hits > 0) { Sfx.Play(w.melee == 2 ? "blunt_hit" : "melee_hit", 1f, null, 0.08f); HitFeel.Rumble(0.35f, 0.5f, 0.08f); }
             MeleeReward(hits, kills);
+        }
+
+        /// <summary>近战统一判定：以胸口为圆心、range 为半径、arc 为张角、朝瞄准方向的扇形（各方向一样大）。</summary>
+        bool InMeleeArc(Vector2 d, float range, float arc) => d.magnitude <= range + 0.3f && Vector2.Angle(AimDir, d) <= arc * 0.5f;
+
+        /// <summary>每把近战武器的刀光形状（PixelFx.TrailStyles）。表里没有的：刀类长刀形、钝器钝头、长柄带前刺。</summary>
+        static readonly Dictionary<string, string> TrailStyleByName = new Dictionary<string, string>
+        {
+            { "Nameless", "katana" }, { "Daybreak Thermal Katana", "katana" }, { "Pipe Machete", "heavy" }, { "Headsman Chainsaw Sword", "saw" },
+            { "Mantis Arm Blades", "claw" }, { "Fang Twin Daggers", "claw" }, { "Butterfly Knife", "quick" },
+            { "Monomolecular Wire", "wire" }, { "Whirl Chain Blade", "chain" },
+            { "Ironbreak Power Hammer", "hammer" }, { "Demolisher Hydraulic Fists", "hammer" },
+        };
+        static string TrailStyleOf(WeaponDef w)
+        {
+            if (w != null && TrailStyleByName.TryGetValue(w.name, out var st)) return st;
+            return w == null ? "katana" : w.melee == 2 ? "blunt" : w.melee == 3 ? "thrust" : "katana";
+        }
+
+        /// <summary>近战刀光：画的就是上面那个判定扇形，来回两刀方向相反，按武器颜色染色。</summary>
+        void MeleeArcFx(WeaponDef w, Vector2 chest, float ang, float range)
+        {
+            int r = Mathf.RoundToInt((range + 0.3f) * Sprites.PPU);
+            PixelFx.Play(PixelFx.CleanSlash(r, w.arc, TrailStyleOf(w)), chest, ang, SlashTint(w), 26f, 6000, swingFlip, transform, additive: false);
         }
 
         void StartDash()

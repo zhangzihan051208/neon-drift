@@ -398,6 +398,89 @@ namespace NeonDrift
             return fr;
         });
 
+        /// <summary>
+        /// 近战刀光的形状参数。每类武器一种：刀光的外沿就是这一刀的判定扇形边，但形状各不相同、也不对称。
+        /// spiral 螺旋（起刀靠里、收刀到最远）、thick 粗细、head 最粗处的位置（0 尾 → 1 刀头）、tail 尾巴拖多长、
+        /// jag 里侧参差程度、seg 参差分段的角度、serr 外沿锯齿、wave / wavef 波浪幅度和频率、gap 断成一节节、
+        /// hook 刀头往里勾、blunt 刀头平切不收尖、spike 正前方加一根前刺。
+        /// </summary>
+        public struct TrailStyle
+        {
+            public float spiral, thick, head, tail, jag, seg, serr, wave, wavef, gap, hook, blunt, spike;
+            public TrailStyle(float spiral, float thick, float head, float tail, float jag, float seg, float serr, float wave, float wavef, float gap, float hook, float blunt, float spike)
+            { this.spiral = spiral; this.thick = thick; this.head = head; this.tail = tail; this.jag = jag; this.seg = seg; this.serr = serr; this.wave = wave; this.wavef = wavef; this.gap = gap; this.hook = hook; this.blunt = blunt; this.spike = spike; }
+        }
+        public static readonly Dictionary<string, TrailStyle> TrailStyles = new Dictionary<string, TrailStyle>
+        {
+            { "katana", new TrailStyle(0.24f, 0.17f, 0.84f, 2.0f, 0.25f, 9f, 0f,   0f,    0f, 0f,    0.10f, 0f,   0f) },   // 长刀：细长、尾巴拖得很长
+            { "heavy",  new TrailStyle(0.10f, 0.36f, 0.62f, 0.8f, 0.45f, 6f, 0f,   0f,    0f, 0f,    0f,    0.5f, 0f) },   // 宽刃砍刀：厚、刀头半平切
+            { "saw",    new TrailStyle(0.10f, 0.34f, 0.60f, 0.8f, 0.35f, 6f, 0.5f, 0f,    0f, 0f,    0f,    0.6f, 0f) },   // 链锯：外沿一排锯齿
+            { "claw",   new TrailStyle(0.40f, 0.26f, 0.70f, 1.0f, 0.30f, 8f, 0f,   0f,    0f, 0f,    0.40f, 0f,   0f) },   // 爪刃：弯得厉害、刀头内勾
+            { "quick",  new TrailStyle(0.30f, 0.20f, 0.85f, 1.8f, 0.20f, 10f, 0f,  0f,    0f, 0f,    0.05f, 0f,   0f) },   // 小刀：快、细
+            { "wire",   new TrailStyle(0.12f, 0.07f, 0.70f, 1.0f, 0f,    10f, 0f,  0.07f, 5f, 0f,    0f,    0f,   0f) },   // 单分子线：一根波浪细线
+            { "chain",  new TrailStyle(0.15f, 0.20f, 0.65f, 1.0f, 0.20f, 8f, 0f,   0.05f, 4f, 0.28f, 0f,    0f,   0f) },   // 链刃：一节一节
+            { "blunt",  new TrailStyle(0.06f, 0.40f, 0.55f, 0.6f, 0.50f, 5f, 0f,   0f,    0f, 0f,    0f,    0.8f, 0f) },   // 钝器：粗、钝头
+            { "hammer", new TrailStyle(0.04f, 0.52f, 0.50f, 0.5f, 0.55f, 5f, 0f,   0f,    0f, 0f,    0f,    1f,   0f) },   // 重锤：最厚最钝
+            { "thrust", new TrailStyle(0.12f, 0.14f, 0.70f, 1.2f, 0.25f, 9f, 0f,   0f,    0f, 0f,    0f,    0f,   1f) },   // 长柄：细弧 + 正前方一根前刺
+        };
+
+        /// <summary>
+        /// 近战刀光：外沿就是这一刀的判定扇形边（半径 radius 像素、张角 arc），形状按 style 来，不是规整圆弧。
+        /// 硬边、三道实色色带（外沿白、中间浅灰、里侧深灰），不发光，播放时按武器染色。
+        /// 5 帧：起刀（扫过前 45%）→ 整道 → 变细 → 只剩收刀那一头 → 收尾。
+        /// </summary>
+        public static Sprite[] CleanSlash(int radius, float arc, string style = "katana") => Cached("cs3_" + radius + "_" + arc + "_" + style, () =>
+        {
+            var p = TrailStyles.TryGetValue(style, out var st) ? st : TrailStyles["katana"];
+            int s = radius * 2 + 6, m = s / 2; var fr = new Sprite[5];
+            float half = arc * 0.5f, T = Mathf.Max(3f, radius * p.thick);
+            float[] us = { 0f, 0f, 0.15f, 0.45f, 0.75f }, ue = { 0.45f, 1f, 1f, 1f, 1f }, tk = { 0.9f, 1f, 0.7f, 0.45f, 0.25f };
+            var white = new Color32(255, 255, 255, 255); var mid = new Color32(205, 205, 205, 240); var dark = new Color32(150, 150, 150, 215);
+            for (int f = 0; f < 5; f++)
+            {
+                var px = new Color32[s * s];
+                for (int y = 0; y < s; y++) for (int x = 0; x < s; x++)
+                {
+                    float dx = x - m + 0.5f, dy = y - m + 0.5f, d = Mathf.Sqrt(dx * dx + dy * dy);
+                    if (d > radius + 1f) continue;
+                    float ang = Mathf.Atan2(dy, dx) * Mathf.Rad2Deg, u = (ang + half) / Mathf.Max(1f, arc);   // 0 起刀 → 1 收刀
+                    float e;
+                    bool spk = false;
+                    if (p.spike > 0f && (f == 1 || f == 2) && d > radius * 0.35f && d <= radius)              // 长柄：正前方一根尖刺
+                    {
+                        float side = Mathf.Abs(ang * Mathf.Deg2Rad) * d;
+                        spk = side <= (radius - d) / (radius * 0.65f) * radius * 0.09f * p.spike + 0.5f;
+                    }
+                    if (spk) e = Mathf.Abs(ang * Mathf.Deg2Rad) * d > 1.2f ? 0.5f : 0.9f;
+                    else
+                    {
+                        if (u < us[f] || u > ue[f]) continue;
+                        float k = (u - us[f]) / Mathf.Max(0.001f, ue[f] - us[f]);
+                        float R = radius * (1f - p.spiral + p.spiral * u);
+                        if (p.hook > 0f && u > 0.9f) R -= radius * p.hook * Mathf.Pow((u - 0.9f) / 0.1f, 2f);     // 刀头往里勾
+                        if (p.wave > 0f) R += radius * p.wave * Mathf.Sin(u * Mathf.PI * 2f * p.wavef) * (0.3f + 0.7f * u);
+                        R = Mathf.Min(R, radius);
+                        if (d > R) continue;
+                        if (p.gap > 0f) { float g = u * arc / 12f; if (g - Mathf.Floor(g) < p.gap) continue; }   // 一节一节
+                        float kk = k < p.head ? k / p.head : 1f + (k - p.head) / (1f - p.head);
+                        float prof = kk <= 1f ? Mathf.Pow(kk, p.tail) : 1f - (kk - 1f) * (1f - p.blunt);
+                        float t = T * tk[f] * Mathf.Max(0f, prof);
+                        float b = Mathf.Floor(u * arc / p.seg);
+                        float n = Mathf.Sin(b * 12.9898f + radius) * 43758.5453f; n -= Mathf.Floor(n);
+                        t *= 1f - p.jag * 0.5f + p.jag * n;                                                   // 里侧参差
+                        if (p.serr > 0f) { float g = u * arc / 9f; if (g - Mathf.Floor(g) < 0.45f) R -= T * 0.35f * p.serr; }   // 外沿锯齿
+                        if (d > R || t < 1f || d < R - t) continue;
+                        e = 1f - (R - d) / t;                                                                 // 外沿 1，里侧 0
+                    }
+                    px[y * s + x] = e > 0.66f ? white : e > 0.33f ? mid : dark;
+                }
+                var tex = new Texture2D(s, s, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp, name = "meleetrail" + f };
+                tex.SetPixels32(px); tex.Apply();
+                fr[f] = Sprite.Create(tex, new Rect(0, 0, s, s), new Vector2(0.5f, 0.5f), PPU, 0, SpriteMeshType.FullRect);
+            }
+            return fr;
+        });
+
         /// <summary>砸地：贴着地面的扁圆冲击环，一圈圈扩大变稀，夹着飞起的碎块。</summary>
         public static Sprite[] Smash(int r) => Cached("sm_" + r, () =>
         {
