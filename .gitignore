@@ -47,3 +47,7 @@ desktop.ini
 /Tools/sfx_old_weapons/
 /Tools/_strs.txt
 /Tools/zero_side_backup/
+
+# Python 生成脚本的缓存
+__pycache__/
+*.pyc
