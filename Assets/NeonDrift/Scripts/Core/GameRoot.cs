@@ -33,6 +33,7 @@ namespace NeonDrift
             I = this;
             CameraRig.Setup();
             Atmosphere.Setup(Camera.main);
+            Backdrop.Setup();                                     // 平台外面的背景：雾带、远处楼群、水面、巨柱
             GameSettings.Load();                                  // 语言、音量、震动等设置
             gameObject.AddComponent<GreyboxHUD>();
             gameObject.AddComponent<Menus>();

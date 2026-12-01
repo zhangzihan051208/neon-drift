@@ -8,6 +8,9 @@
 | `Combat/` | 战斗通用：生命 Health、子弹 Projectile、武器表 Weapons、像素特效 PixelFx、光效 Effects、**打击手感 HitFeel**、受击形变 HitPunch、战斗痕迹 Debris |
 | `Enemies/` | 敌人基类 Enemy 和各种敌人 |
 | `Player/` | 零：PlayerController（按职责拆成几个文件，见下）、外观 ZeroVisual、增益 Buffs、骇入 Hacker、协议 Protocols |
+| `World/Backdrop.cs` | 平台外面的背景：读 `StreamingAssets/Backdrop/`（`Tools/backdrop_gen.py` 生成）的远景和巨柱，按房间类型换主题；视差、闪灯、全息投影、蒸汽、低雾、雨点涟漪 |
+| `World/ChannelAvatar.cs` | 幽灵频道 AI 的全息像：读 `StreamingAssets/Channel/`（`Tools/ai_gen.py` 生成），入侵时浮在协议后面，协议拿走后消失；对话框的半身像也从这里取（`GreyboxHUD.Speaker`） |
+| `UI/ChoiceMenu.cs` | 三选一的选择页面（AI 协议、义体）：左边半身像海报（`StreamingAssets/Channel/poster_*.png`，540×800，`Tools/poster_gen.py` 生成，人物姿势在 `Tools/poses.py`，赛璐璐渲染在 `Tools/illust.py`）、斜色带、三张选项卡；打开时暂停，必须选一个。由 `Pickup.SpawnChoice` 放下的光球打开 |
 | `UI/` | 开机加载画面 LoadingScreen、菜单 Menus（含操作说明页）、战斗界面 GreyboxHUD；共用画法（切角面板、键帽、分段条）在 UiKit |
 | `World/` | 房间、地图、道具、掉落、场景物件 |
 

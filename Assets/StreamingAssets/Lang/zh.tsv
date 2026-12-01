@@ -593,3 +593,10 @@ Pause / Menu	暂停 / 菜单
 Debug: switch weapon	调试：切换武器
 WASD move · LMB shoot · RMB melee · C weapon skill · Space dash · R reload · Q swap · F hack · E interact	WASD 移动 · 左键开枪 · 右键近战 · C 武器技能 · 空格闪移 · R 换弹 · Q 换枪 · F 骇入 · E 交互
 Esc: pause & full controls · Ammo is scarce: melee kills give bullets back	Esc 暂停并查看全部操作 · 子弹很少：近战打倒敌人会返还子弹
+# 三选一页面（ChoiceMenu）
+Choose a protocol	选择一个协议
+Choose an implant	选择一个义体
+NEW	新
+CYBERWARE	义体
+Choose 1 of 3	三选一
+"Pick one. Anesthetic is extra. Kidding."	“挑一个。麻药另算。开玩笑的。”

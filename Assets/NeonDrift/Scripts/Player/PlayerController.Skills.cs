@@ -206,10 +206,10 @@ namespace NeonDrift
                 // ---------------- 投掷
                 case "Iron Star Shuriken":                                  // 旋星：八方向
                     for (int i = 0; i < 8; i++) Fire(w, chest, Rot(Vector2.right, i * 45f), 1.2f);
-                    Sfx.Play("throw", 1f);
+                    visual?.PlayThrow(aim); Sfx.Play("throw", 1f);
                     break;
                 case "Willow Throwing Knives":                               // 刀雨：准星处落三轮
-                    StartCoroutine(BladeRain(w, ClampAim(8f)));
+                    visual?.PlayThrow(aim); StartCoroutine(BladeRain(w, ClampAim(8f)));
                     break;
                 case "Caltrops":                                            // 地刺阵：身边一圈
                     for (int i = 0; i < 6; i++)
@@ -217,18 +217,18 @@ namespace NeonDrift
                         Vector2 o = Rot(Vector2.right, i * 60f) * 2.2f; o.y *= 0.6f;
                         CaltropField.Spawn((Vector2)transform.position + o, null, DamageOf(w) * 1.5f, 8f);
                     }
-                    Sfx.Play("throw", 1f);
+                    visual?.PlayThrow(aim); Sfx.Play("throw", 1f);
                     break;
                 case "Armorbreak Javelin":                                  // 爆破标枪：落点爆炸
                 {
                     var pr = Projectile.Spawn(muzzle, aim, Team.Player, w.speed, DamageOf(w), 0, w.color, "javelin", w.radius, w.life * 1.2f, w.trail, 0, 2.4f, DamageOf(w) * 1.5f); pr.skill = true;
                     pr.weapon = w;
-                    Sfx.Play("throw", 1f);
+                    visual?.PlayThrow(aim); Sfx.Play("throw", 1f);
                     break;
                 }
                 case "Moon Chakram":                                        // 三月轮：三片飞出去再飞回来
                     for (int i = -1; i <= 1; i++) Fire(w, chest, Rot(aim, i * 25f), 1.2f);
-                    Sfx.Play("throw", 1f);
+                    visual?.PlayThrow(aim); Sfx.Play("throw", 1f);
                     break;
                 case "Senbon Needles":                                      // 点穴：附近所有敌人中针定身
                     HitArea(w, p => InCircle(p, chest, 6f), DamageOf(w) * 2f, p => Vector2.zero, 0f, (e, h) =>
@@ -236,7 +236,7 @@ namespace NeonDrift
                         e.Paralyze(1.5f);
                         PixelFx.Beam(chest, (Vector2)e.transform.position + Vector2.up * 0.9f, w.color, 1f, 0.12f);
                     });
-                    Sfx.Play("throw", 1f);
+                    visual?.PlayThrow(aim); Sfx.Play("throw", 1f);
                     break;
                 // ---------------- 特殊武器
                 case "Mag Nailgun":                                         // 钉墙：12 根穿透钉
@@ -409,7 +409,7 @@ namespace NeonDrift
                         HitArea(w, p => InLine(p, c, c + a * (w.range + 0.4f), 0.5f), DamageOf(w) * 0.8f, p => a, 2f);
                         PixelFx.Play(PixelFx.Thrust(Mathf.RoundToInt((w.range + 0.4f) * Sprites.PPU), false, false), c, Mathf.Atan2(a.y, a.x) * Mathf.Rad2Deg + UnityEngine.Random.Range(-6f, 6f), w.color, 40f);
                         Sfx.Play("thrust", 0.5f);
-                        visual?.PlaySlash(false, a);
+                        visual?.PlayThrust(a, 0.015f);
                     }));
                     break;
                 case "Bayonet":                                             // 冲锋：往前冲，一路捅穿
@@ -417,7 +417,7 @@ namespace NeonDrift
                     Vector2 from = transform.position, to = from + aim * 4f;
                     Lunge(aim, 4f, 0.18f, true);
                     visual?.PlayLunge(aim, 0.18f);
-                    StartCoroutine(After(0.18f, () => visual?.PlaySlash(false, aim)));
+                    StartCoroutine(After(0.18f, () => visual?.PlayThrust(aim, 0.14f)));
                     HitArea(w, p => InLine(p, from + Vector2.up * 0.7f, to + Vector2.up * 0.7f, 0.7f), DamageOf(w) * 2f, p => aim, 9f);
                     PixelFx.Play(PixelFx.Thrust(Mathf.RoundToInt(2.4f * Sprites.PPU), false, true), to + Vector2.up * 1.1f, ang, w.color, 26f);
                     Sfx.Play("thrust", 1f);
@@ -427,7 +427,7 @@ namespace NeonDrift
                     StartCoroutine(PoleVault(w));
                     break;
                 case "Fang Twin Daggers":                                   // 毒牙：4 秒内刺中附带中毒
-                    visual?.Pulse(Venom, 4f); visual?.PlaySlash(false, aim);
+                    visual?.Pulse(Venom, 4f); visual?.PlayThrust(aim, 0.1f);
                     venomUntil = Time.time + 4f;
                     Effects.Flash(chest, Venom, 3f, 1.4f, 0.25f); Sfx.Play("buff", 1f);
                     break;
@@ -506,6 +506,7 @@ namespace NeonDrift
             visual?.PlaySlashCharged(false, AimDir, 0.3f); visual?.Pulse(w.color, 0.4f);   // 蓄力：长枪收在身后
             for (float t = 0f; t < 0.3f; t += Time.deltaTime) { Effects.Flash(ChestPos + AimDir * 0.8f, w.color, 1.5f + t * 5f, 1.2f, 0.05f); yield return null; }
             Vector2 c = ChestPos, a = AimDir, end = WallHit(c, a, 7f);
+            visual?.PlayThrust(a, 0.2f);                                                    // 蓄满了：长枪往前一捅到底
             HitArea(w, p => InLine(p, c, end, 0.6f), DamageOf(w) * 2.5f, p => a, 10f, (e, h) => { e.Paralyze(1f); ShockPuddle.Conduct(e.transform.position); });
             PixelFx.Beam(c, end, w.color, 6f, 0.25f);
             PixelFx.Play(PixelFx.Thrust(Mathf.RoundToInt(Vector2.Distance(c, end) * Sprites.PPU), false, true), c, Mathf.Atan2(a.y, a.x) * Mathf.Rad2Deg, w.color, 24f);

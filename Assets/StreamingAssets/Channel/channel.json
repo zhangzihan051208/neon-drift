@@ -1,0 +1,64 @@
+{
+ "items": [
+  {
+   "id": "nihime",
+   "zh": "霓姬",
+   "en": "NEON HIME",
+   "color": "ff4fd8",
+   "frames": 8,
+   "w": 54,
+   "h": 111,
+   "pivotX": 0.4815
+  },
+  {
+   "id": "forgeheart",
+   "zh": "熔心",
+   "en": "FORGEHEART",
+   "color": "ff7a2e",
+   "frames": 8,
+   "w": 55,
+   "h": 107,
+   "pivotX": 0.4909
+  },
+  {
+   "id": "doorman",
+   "zh": "门客",
+   "en": "DOORMAN",
+   "color": "ffcf3a",
+   "frames": 8,
+   "w": 44,
+   "h": 114,
+   "pivotX": 0.6591
+  },
+  {
+   "id": "serpent",
+   "zh": "蛇母",
+   "en": "SERPENT MOTHER",
+   "color": "c8d84a",
+   "frames": 8,
+   "w": 44,
+   "h": 108,
+   "pivotX": 0.4318
+  },
+  {
+   "id": "mirror",
+   "zh": "镜",
+   "en": "MIRROR",
+   "color": "e6d6dc",
+   "frames": 8,
+   "w": 52,
+   "h": 104,
+   "pivotX": 0.5
+  },
+  {
+   "id": "timeslit",
+   "zh": "时隙",
+   "en": "TIMESLIT",
+   "color": "c07af0",
+   "frames": 8,
+   "w": 50,
+   "h": 109,
+   "pivotX": 0.48
+  }
+ ]
+}

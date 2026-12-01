@@ -35,7 +35,7 @@ namespace NeonDrift
             cam.allowHDR = true;                 // 发光层亮度超过 1，泛光靠它分辨
             cam.orthographicSize = RefH / 2f / Sprites.PPU;
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = Color.black;      // 没有贴图的地方一律是黑色（以后换成水面背景）
+            cam.backgroundColor = Color.black;      // 平台外面由 Backdrop 画（天空、雾、楼群、水面、巨柱），这里只是兜底
             // 前后顺序相同的东西按画面高低排（越靠上越靠后）。默认按离镜头远近排，
             // 2D 里大家一样远，谁在前每帧都可能变，护栏、桩子就会忽明忽暗
             cam.transparencySortMode = TransparencySortMode.CustomAxis;
@@ -53,6 +53,9 @@ namespace NeonDrift
             if (I == null) I = cam.gameObject.AddComponent<CameraRig>();
             I.cam = cam;
         }
+
+        /// <summary>镜头能去的范围（当前房间），背景视差以它的中心为锚点。</summary>
+        public Rect Bounds => bounds;
 
         public void SetTarget(Transform t, Rect roomBounds)
         {

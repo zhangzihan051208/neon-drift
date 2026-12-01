@@ -20,6 +20,8 @@ namespace NeonDrift
     public static class Protocols
     {
         public static readonly string[] AiName = { "NEON HIME", "FORGEHEART", "DOORMAN" };
+        /// <summary>全息像和半身像的文件名（StreamingAssets/Channel/&lt;id&gt;.png），和 AiName 一一对应。</summary>
+        public static readonly string[] AiId = { "nihime", "forgeheart", "doorman" };
         public static readonly Color[] AiColor = { Sprites.Hex("ff4fd8"), Sprites.Hex("ff7a2e"), Sprites.Hex("ffcf3a") };
         public static readonly string[] AiLine =
         {

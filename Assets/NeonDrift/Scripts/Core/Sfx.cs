@@ -97,6 +97,9 @@ namespace NeonDrift
             src.Play();
         }
 
+        /// <summary>有没有这个音效（没有的话调用方可以换一个备用的）。</summary>
+        public static bool Has(string name) { Load(); return clips.TryGetValue(name, out var list) && list.Count > 0; }
+
         /// <summary>提前把音效全部读进内存（加载画面里调用，免得第一次开枪时卡一下）。</summary>
         public static void Preload() { Load(); Ensure(); }
 

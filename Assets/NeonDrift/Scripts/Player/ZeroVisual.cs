@@ -114,6 +114,16 @@ namespace NeonDrift
         float lungeAnimT, lungeAnimTime; Vector2 lungeAnimDir;
         float slashHold;
 
+        // 甩手投掷：借横劈那套图（手先往后收、再往前甩出去），东西出手以后手上不再画武器。
+        // 突刺：借竖劈那套图里「手往前伸到头、身子前压」的出刀帧，停一下再收；长柄武器顺着突刺方向画，不跟着竖劈的角度转。
+        enum SlashKind { Slash, Throw, Thrust }
+        SlashKind slashKind;
+        static readonly int[] ThrowSeq = { 1, 2, 3, 4, 6, 7 };
+        static readonly float[] ThrowDur = { 0.05f, 0.04f, 0.05f, 0.08f, 0.07f, 0.08f };
+        static readonly int[] ThrustSeq = { 2, 3, 3, 4, 6, 7 };
+        float[] thrustDur = { 0.04f, 0.05f, 0.08f, 0.05f, 0.06f, 0.07f };
+        float thrustAngle;
+
         // 跳跃：下蹲 → 腾空（左右用跑步图里腿收起来的那帧，其他方向用举起武器那帧）→ 最高点举起 → 往下劈 → 落地下蹲。
         // 离地多高由 JumpLift 管，这里只换图。
         float jumpAnimT = -1f, jumpCrouch, jumpAir; Vector2 jumpAnimDir;
@@ -128,7 +138,7 @@ namespace NeonDrift
             string key = "melee_v_" + Key8(dir);
             if (!anims.ContainsKey(key)) return;
             jumpAnimDir = dir; jumpAnimT = 0f; jumpCrouch = crouch; jumpAir = air;
-            slashKey = key; slashT = 0f; slashHold = 0f; slashFrame = 5; lungeAnimT = 0f;
+            slashKey = key; slashKind = SlashKind.Slash; slashT = 0f; slashHold = 0f; slashFrame = 5; lungeAnimT = 0f;
             gunPhase = GunPhase.Off; hitting = false; lastLook = dir;
         }
 
@@ -136,6 +146,22 @@ namespace NeonDrift
         public void PlayLunge(Vector2 dir, float time) { if (!Ready) return; lungeAnimDir = dir; lungeAnimT = lungeAnimTime = time; slashT = -1f; }
         /// <summary>加持光焰：身边往上飘的火苗 + 脚下淡光，持续 time 秒（蓄力、加持类技能）。</summary>
         public void Pulse(Color c, float time) => AuraEmitter.Attach(transform, c, time);
+        /// <summary>甩手投掷（朝 dir）：手往后收、往前甩，出手后手上不画武器。</summary>
+        public bool PlayThrow(Vector2 dir)
+        {
+            if (!PlaySlash(true, dir)) return false;
+            slashKind = SlashKind.Throw; slashFrame = ThrowSeq[0];
+            return true;
+        }
+        /// <summary>突刺（朝 dir）：手往前伸到头停 hold 秒再收；武器顺着突刺方向。</summary>
+        public bool PlayThrust(Vector2 dir, float hold = 0.08f)
+        {
+            if (!PlaySlash(false, dir)) return false;
+            slashKind = SlashKind.Thrust; slashFrame = ThrustSeq[0]; thrustDur[2] = hold;
+            thrustAngle = Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg;
+            return true;
+        }
+
         /// <summary>蓄力挥砍：先停在蓄力帧 hold 秒，再劈下去。</summary>
         public bool PlaySlashCharged(bool horizontal, Vector2 dir, float hold)
         {
@@ -154,6 +180,7 @@ namespace NeonDrift
             string key = (horizontal ? "melee_h_" : "melee_v_") + d8;
             if (!anims.ContainsKey(key)) return false;
             slashKey = key;
+            slashKind = SlashKind.Slash;
             slashFrame = SlashSeq[0];
             slashT = 0f;
             slashHold = 0f;
@@ -174,6 +201,7 @@ namespace NeonDrift
             pos = body.transform.TransformPoint(local);
             angle = r[2];
             behind = r[3] > 0.5f;
+            if (slashKind == SlashKind.Thrust && (slashFrame == 3 || slashFrame == 4)) { angle = thrustAngle; behind = false; }   // 突刺：武器顺着方向往前捅
             return true;
         }
 
@@ -329,12 +357,15 @@ namespace NeonDrift
             }
             else if (Slashing)
             {
+                var seq = slashKind == SlashKind.Throw ? ThrowSeq : slashKind == SlashKind.Thrust ? ThrustSeq : SlashSeq;
+                var dur = slashKind == SlashKind.Throw ? ThrowDur : slashKind == SlashKind.Thrust ? thrustDur : SlashDur;
                 slashT += Time.deltaTime;
                 float t = slashT; int i = 0;
-                while (i < SlashSeq.Length - 1 && t >= SlashDur[i]) { t -= SlashDur[i]; i++; }
-                slashFrame = SlashSeq[i];
+                while (i < seq.Length - 1 && t >= dur[i]) { t -= dur[i]; i++; }
+                slashFrame = seq[i];
                 sprite = anims[slashKey][slashFrame];
-                if (i == SlashSeq.Length - 1 && t >= SlashDur[i]) slashT = -1f;   // 播完回到平常的动作
+                if (slashKind == SlashKind.Throw && i >= 2) HideHeld = true;    // 甩出去了：手上空了
+                if (i == seq.Length - 1 && t >= dur[i]) slashT = -1f;             // 播完回到平常的动作
             }
             else if (gunPhase != GunPhase.Off && !poseShoot && !bakedOk)
             {

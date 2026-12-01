@@ -31,6 +31,16 @@ namespace NeonDrift
         {
             msg = text;
             msgT = seconds;
+            spkT = 0f;                                                                   // 新的提示顶掉 AI 对话框
+        }
+
+        // AI 对话框（幽灵频道入侵）：左边半身像，右边名字、台词、提示
+        static Texture2D spkFace; static Color spkCol; static string spkName = "", spkLine = "", spkHint = "";
+        static float spkT, spkAge;
+        public static void Speaker(Texture2D face, Color color, string name, string line, string hint, float seconds)
+        {
+            spkFace = face; spkCol = color; spkName = name; spkLine = line; spkHint = hint;
+            spkT = seconds; spkAge = 0f; msgT = 0f;
         }
 
         static readonly Color Armor = new Color(0.86f, 0.80f, 0.62f), Reload = new Color(0.85f, 0.63f, 0.25f);
@@ -39,6 +49,7 @@ namespace NeonDrift
         {
             UiKit.TrackDevice();
             if (msgT > 0f) msgT -= Time.unscaledDeltaTime;
+            if (spkT > 0f) { spkT -= Time.unscaledDeltaTime; spkAge += Time.unscaledDeltaTime; }
             for (int i = pops.Count - 1; i >= 0; i--) { pops[i].t += Time.unscaledDeltaTime; if (pops[i].t > 0.8f) pops.RemoveAt(i); }
         }
 
@@ -59,6 +70,7 @@ namespace NeonDrift
 
             if (Fade > 0.001f) UiKit.Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0f, 0f, 0f, Mathf.Clamp01(Fade)));
             if (msgT > 0f && !string.IsNullOrEmpty(msg)) CenterMessage(s);
+            if (spkT > 0f) SpeakerPanel(s);
         }
 
         static string T(string t) => Loc.T(t);
@@ -318,6 +330,32 @@ namespace NeonDrift
                 st.normal.textColor = c; GUI.Label(r, t, st);
                 st.normal.textColor = o;
             }
+        }
+
+        void SpeakerPanel(float s)
+        {
+            float a = Mathf.Clamp01(spkT / 0.3f) * Mathf.Clamp01(spkAge / 0.15f);
+            string name = T(spkName), line = T(spkLine), hint = T(spkHint);
+            int cut = line.IndexOf('：'); if (cut < 0) cut = line.IndexOf(": ", System.StringComparison.Ordinal);
+            if (cut > 0 && cut < 20) line = line.Substring(cut + 1).TrimStart(' ', ':');          // 台词里自带的「名字：」去掉，名字另外显示
+            float face = 56 * s, w = 460 * s, h = 60 * s;
+            var r = new Rect(Screen.width / 2f - w / 2f, Screen.height - 100 * s - h, w, h);
+            var line_ = new Color(spkCol.r, spkCol.g, spkCol.b, 0.75f * a);
+            UiKit.Panel(r, line_, new Color(0.04f, 0.025f, 0.05f, 0.88f * a));
+            // 半身像：比面板高一截，头探出面板上沿；刚出现的 0.3 秒横着抖
+            if (spkFace != null && Event.current.type == EventType.Repaint)
+            {
+                float jit = spkAge < 0.3f && Random.value < 0.5f ? Random.Range(-3f, 3f) * s : 0f;
+                var fr = new Rect(r.x + 8 * s + jit, r.yMax - face - 4 * s, face, face);
+                var o = GUI.color; GUI.color = new Color(1f, 1f, 1f, a * (spkAge < 0.3f && Random.value < 0.3f ? 0.4f : 1f));
+                GUI.DrawTexture(fr, spkFace, ScaleMode.ScaleToFit, true);
+                GUI.color = o;
+            }
+            float x = r.x + 8 * s + face + 10 * s, tw = r.xMax - x - 14 * s;
+            UiKit.Header(new Rect(x, r.y + 4 * s, tw, 16 * s), T("GHOST CHANNEL BREACH") + "  ·  " + name, new Color(spkCol.r, spkCol.g, spkCol.b, a), 11f);
+            var st = UiKit.St(11, TextAnchor.UpperLeft, false, true);
+            UiKit.Text(new Rect(x, r.y + 21 * s, tw, 24 * s), line, st, new Color(UiKit.Ink.r, UiKit.Ink.g, UiKit.Ink.b, a));
+            UiKit.Text(new Rect(x, r.yMax - 15 * s, tw, 13 * s), hint, UiKit.St(9, TextAnchor.MiddleLeft), new Color(UiKit.Dim.r, UiKit.Dim.g, UiKit.Dim.b, a));
         }
 
         void CenterMessage(float s)

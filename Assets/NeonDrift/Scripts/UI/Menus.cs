@@ -17,7 +17,7 @@ namespace NeonDrift
         readonly List<Page> stack = new List<Page>();
         static float unblockAt;
         /// <summary>菜单开着（或刚关上那一下）：玩家不响应输入。</summary>
-        public static bool Blocking => I != null && (I.stack.Count > 0 || Time.unscaledTime < unblockAt);
+        public static bool Blocking => ChoiceMenu.Blocking || (I != null && (I.stack.Count > 0 || Time.unscaledTime < unblockAt));
         public static bool OnTitle => I != null && I.stack.Count > 0 && I.stack[0] == Page.Title;
         Page Top => stack[stack.Count - 1];
 
@@ -143,6 +143,7 @@ namespace NeonDrift
         void Update()
         {
             if (LoadingScreen.Active) return;                    // 加载画面挡着：不响应输入
+            if (ChoiceMenu.Blocking && stack.Count == 0) return;  // 三选一页面开着：Esc 不暂停（必须先选一个）
             var kb = Keyboard.current; var gp = Gamepad.current;
             bool esc = (kb != null && kb.escapeKey.wasPressedThisFrame) || (gp != null && gp.startButton.wasPressedThisFrame);
             var g = GameRoot.I;

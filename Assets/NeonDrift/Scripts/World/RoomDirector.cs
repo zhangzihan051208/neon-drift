@@ -168,6 +168,7 @@ namespace NeonDrift
             if (Index == 1) blocked.Add(new Rect(x0 + 4, y1 - 8, 10, 8));                     // 零的车
             foreach (var la in ladderAt) blocked.Add(new Rect(la - 1.5f, y0, 4.2f, 4));        // 梯子前面留空
             if (Kind != RoomKind.Combat) blocked.Add(new Rect(x0 + gx / 2f - 6, y0 + gy / 2f - 5, 12, 10));     // 货架 / 事件摆在正中
+            DressRoom(rng);                                                                             // 特殊房间的布景（先摆，掩体再绕开它们）
             int covers = Kind == RoomKind.Combat ? 4 + rng.Next(4) : 1 + rng.Next(2);                 // 房间变大了，掩体多放一两个
             for (int i = 0, tries = 0; i < covers && tries < 200; tries++)
             {
@@ -280,6 +281,54 @@ namespace NeonDrift
 
             if (Kind == RoomKind.Combat) PlaceShockPuddles(rng);
             WaveCount = Mathf.Min(4, 2 + (Index - 1) / 2);
+        }
+
+        /// <summary>
+        /// 特殊房间的布景：Tools/props_gen.py 生成的模型图（StreamingAssets/Props/shop|event|signal|boss）。
+        /// 黑市：老鬼的摊子摆在正中货架后面，周围是街边摊、挂枪的架子、灯笼杆、盖油布的货箱；
+        /// 随机事件：栽在地上的飞车、塌下来的水泥块和断掉的问号招牌、路障、路边的小供台；
+        /// 幽灵频道：一堆报废的显像管、天线杆、机柜、电缆盘；4 号泵站：大泵机、带阀门的粗管、警示路障、控制箱。
+        /// 大多靠着后墙一圈摆，也有散在两边的；都避开出入口、梯子和正中的货架 / 事件。发光的物件旁边加一盏同色的灯。
+        /// </summary>
+        void DressRoom(System.Random rng)
+        {
+            string cat = Kind == RoomKind.Shop ? "shop" : Kind == RoomKind.Event ? "event" : Kind == RoomKind.Signal ? "signal" : Kind == RoomKind.Boss ? "boss" : null;
+            if (cat == null) return;
+            var set = Props.Get(cat);
+            if (set.Count == 0) return;
+            Color lc = Sprites.Hex(Kind == RoomKind.Shop ? "ffb347" : Kind == RoomKind.Event ? "c8d84a" : Kind == RoomKind.Signal ? "e0409a" : "ff8a1e");
+            int x0 = bx, y0 = by;
+            if (Kind == RoomKind.Shop) TryDress(Props.Find("shop", "ghost_stall"), new Vector2(x0 + gx / 2f + 1.5f, y0 + gy / 2f - 5.6f), false, lc);
+            int want = Kind == RoomKind.Boss ? 8 : 7;
+            for (int i = 0, tries = 0; i < want && tries < 300; tries++)
+            {
+                var e = set[rng.Next(set.Count)];
+                if (e.name == "ghost_stall") continue;
+                bool fl = rng.Next(2) == 0;
+                float fx = Mathf.Max(0.5f, fl ? e.footY : e.footX), fy = Mathf.Max(0.5f, fl ? e.footX : e.footY);
+                int band = rng.Next(5);
+                Vector2 front = band < 2 ? new Vector2(x0 + 2 + fx + (float)rng.NextDouble() * Mathf.Max(0f, gx - 4 - fx), y0 + 0.8f + fy + (float)rng.NextDouble() * 1.5f)     // 靠 NE 后墙
+                              : band < 4 ? new Vector2(x0 + 0.8f + fx + (float)rng.NextDouble() * 1.5f, y0 + 2 + fy + (float)rng.NextDouble() * Mathf.Max(0f, gy - 4 - fy))     // 靠 NW 后墙
+                              : new Vector2(x0 + 2 + fx + (float)rng.NextDouble() * Mathf.Max(0f, gx - 4 - fx), y0 + 2 + fy + (float)rng.NextDouble() * Mathf.Max(0f, gy - 4 - fy));
+                if (TryDress(e, front, fl, lc)) i++;
+            }
+        }
+
+        /// <summary>试着在 front（物件的前角，格）摆一件布景；和已经占了的地方、房间边缘冲突就不摆。</summary>
+        bool TryDress(Props.Entry e, Vector2 front, bool flip, Color lightCol)
+        {
+            if (e == null) return false;
+            float fx = Mathf.Max(0.5f, flip ? e.footY : e.footX), fy = Mathf.Max(0.5f, flip ? e.footX : e.footY);
+            if (front.x - fx < bx + 0.3f || front.y - fy < by + 0.3f || front.x > bx + gx - 0.5f || front.y > by + gy - 0.5f) return false;
+            var r = new Rect(front.x - fx - 0.5f, front.y - fy - 0.5f, fx + 1f, fy + 1f);
+            foreach (var b in blocked) if (b.Overlaps(r)) return false;
+            if (TooClose(e.name, front)) return false;
+            blocked.Add(r);
+            Mark(e.name, front);
+            var go = Props.Place(transform, e, front, flip, true);
+            if (e.glow != null && e.glow.spots.Count > 0)
+                Atmosphere.Lamp(transform, (Vector2)go.transform.position + Vector2.up * 1.2f, lightCol, 4.5f, 0.9f, flicker: true);
+            return true;
         }
 
         /// <summary>积水区：每间小怪房 1–2 个漏电水坑（第一间只放 1 个），旁边倒着变电箱。</summary>
@@ -624,21 +673,22 @@ namespace NeonDrift
         /// <summary>第一部分结束：幽灵频道入侵，一个 AI 拿出它的三个协议。</summary>
         void SpawnProtocols() => Invasion(new Vector2(0f, 1.2f), 1);
 
-        /// <summary>幽灵频道入侵：画面抖一下、冒故障块，AI 说一句话，摆出三个协议（拿一个，其余消失）。</summary>
+        /// <summary>幽灵频道入侵：画面抖一下、冒故障块，AI 的全息像浮出来、在对话框里说一句话，放下一颗光球；走上去打开选择页面，三个协议选一个。</summary>
         void Invasion(Vector2 offset, int group)
         {
             var list = Protocols.Offer(new System.Random(), player, out int ai);
             if (list.Count == 0) return;
-            for (int i = 0; i < list.Count; i++)
-            {
-                Vector2 at = Center + offset + new Vector2((i - 1) * 3.4f, 0f);
-                Pickup.Spawn(transform, at, list[i], group);
-                PixelFx.Play(PixelFx.Glitch(14), at, 0f, Protocols.AiColor[list[i].ai], 14f);
-            }
+            Pickup.SpawnChoice(transform, Center + offset, list, group, ai);         // 一颗光球，走上去打开选择页面
+            PixelFx.Play(PixelFx.Glitch(14), Center + offset + Vector2.up * 0.35f, 0f, Protocols.AiColor[ai], 14f);
             CameraRig.Shake(0.12f);
-            Sfx.Play("protocol_appear");
+            string sting = "ai_" + Protocols.AiId[ai];                     // 每个 AI 自己的出场乐句（Tools/gen_ai_sting.py），音乐这几秒让开
+            if (Sfx.Has(sting)) { Sfx.Play(sting, 1f, null, 0f, 0.5f); Music.Hold(0.65f, 4.2f); }
+            else Sfx.Play("protocol_appear");
             Effects.Flash(Center + offset, Protocols.AiColor[ai], 6f, 1.5f, 0.25f);
-            GreyboxHUD.Message($"GHOST CHANNEL BREACH — {Protocols.AiLine[ai]}\nChoose an AI protocol", 4f);
+            ChannelAvatar.Show(transform, Protocols.AiId[ai], Center + offset + new Vector2(0f, 1.5f), group, Protocols.AiColor[ai]);   // AI 的全息像浮在协议后面
+            var face = ChannelAvatar.Face(Protocols.AiId[ai]);
+            if (face != null) GreyboxHUD.Speaker(face, Protocols.AiColor[ai], Protocols.AiName[ai], Protocols.AiLine[ai], "Choose an AI protocol", 5.5f);
+            else GreyboxHUD.Message($"GHOST CHANNEL BREACH — {Protocols.AiLine[ai]}\nChoose an AI protocol", 4f);
         }
 
         /// <summary>缺口里那面墙的高度：取左右两栋邻居房子的平均高度再矮一点，夹在 7.5–12 之间。</summary>
@@ -759,8 +809,7 @@ namespace NeonDrift
                 ActionPoint.Spawn(t, pos, "Ripperdoc", "E  Lie on the table: one free implant (choose 1 of 3)", p =>
                 {
                     var list = Buffs.Roll(new System.Random(), 3, p, true, BuffGroup.Defense, BuffGroup.Weapon);
-                    for (int i = 0; i < list.Count; i++)
-                        Pickup.Spawn(t, pos + new Vector2((i - 1) * 3.2f, -1.6f), list[i], 2);
+                    Pickup.SpawnChoice(t, pos + new Vector2(0f, -1.6f), list, 2, -1);
                     GreyboxHUD.Message("RIPPERDOC: \"Pick one. Anesthetic is extra. Kidding.\"", 2.5f);
                     return true;
                 });

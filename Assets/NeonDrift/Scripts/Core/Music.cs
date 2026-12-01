@@ -35,6 +35,10 @@ namespace NeonDrift
         /// <summary>打斗声响起时让一让：amount 0–1，立刻压下去，大约 0.35 秒回来。</summary>
         public static void Duck(float amount) { duck = Mathf.Max(duck, Mathf.Clamp01(amount)); }
 
+        static float holdAmt, holdEnd;
+        /// <summary>在 seconds 秒里一直让开 amount（AI 出场的乐句这类较长的声音用），之后照常 0.35 秒回来。</summary>
+        public static void Hold(float amount, float seconds) { holdAmt = Mathf.Clamp01(amount); holdEnd = Time.unscaledTime + seconds; duck = Mathf.Max(duck, holdAmt); }
+
         class Deck
         {
             public AudioSource main, layer;
@@ -135,6 +139,7 @@ namespace NeonDrift
                 else { var t = a; a = b; b = t; if (track == null) a.name = null; }
             }
             duck = Mathf.MoveTowards(duck, 0f, dt / 0.35f);
+            if (Time.unscaledTime < holdEnd) duck = Mathf.Max(duck, holdAmt);
             duckNow = duckNow < duck ? Mathf.MoveTowards(duckNow, duck, dt / 0.05f) : duck;
             float user = Base * GameSettings.Master * UserMusic * (1f - duckNow);
             a.fade = Mathf.MoveTowards(a.fade, a.name != null ? 1f : 0f, dt / FadeTrack);
