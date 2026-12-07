@@ -676,7 +676,8 @@ namespace NeonDrift
         /// <summary>幽灵频道入侵：画面抖一下、冒故障块，AI 的全息像浮出来、在对话框里说一句话，放下一颗光球；走上去打开选择页面，三个协议选一个。</summary>
         void Invasion(Vector2 offset, int group)
         {
-            var list = Protocols.Offer(new System.Random(), player, out int ai);
+            int debut = AiDebut.DueHere();                                  // 第一次来这个区域：这次入侵是这里的 AI 登场
+            var list = Protocols.Offer(new System.Random(), player, out int ai, debut);
             if (list.Count == 0) return;
             Pickup.SpawnChoice(transform, Center + offset, list, group, ai);         // 一颗光球，走上去打开选择页面
             PixelFx.Play(PixelFx.Glitch(14), Center + offset + Vector2.up * 0.35f, 0f, Protocols.AiColor[ai], 14f);
@@ -687,7 +688,9 @@ namespace NeonDrift
             Effects.Flash(Center + offset, Protocols.AiColor[ai], 6f, 1.5f, 0.25f);
             ChannelAvatar.Show(transform, Protocols.AiId[ai], Center + offset + new Vector2(0f, 1.5f), group, Protocols.AiColor[ai]);   // AI 的全息像浮在协议后面
             var face = ChannelAvatar.Face(Protocols.AiId[ai]);
-            if (face != null) GreyboxHUD.Speaker(face, Protocols.AiColor[ai], Protocols.AiName[ai], Protocols.AiLine[ai], "Choose an AI protocol", 5.5f);
+            if (debut >= 0 && DialogueScene.PlayDebut(Protocols.AiId[ai], () => GreyboxHUD.Message("Walk into the orb to choose an AI protocol", 3f)))
+                AiDebut.MarkMet(Protocols.AiId[ai]);                         // 登场剧情：对话页面，AI 借机介绍这片地图
+            else if (face != null) GreyboxHUD.Speaker(face, Protocols.AiColor[ai], Protocols.AiName[ai], Protocols.AiLine[ai], "Choose an AI protocol", 5.5f);
             else GreyboxHUD.Message($"GHOST CHANNEL BREACH — {Protocols.AiLine[ai]}\nChoose an AI protocol", 4f);
         }
 

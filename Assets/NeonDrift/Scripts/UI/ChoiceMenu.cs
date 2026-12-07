@@ -8,7 +8,7 @@ namespace NeonDrift
 {
     /// <summary>
     /// 三选一的选择页面（参考《哈迪斯》的恩赐界面，画风参考《女神异闻录 5》）：
-    ///   左边  这个 AI 的海报（StreamingAssets/Channel/poster_&lt;id&gt;.png，Tools/poster_gen.py 生成）；义体三选一用诊所的海报
+    ///   左边  这个 AI 的 Live2D 式分层立绘（LivePortrait：呼吸、歪头、头发飘、眨眼、视差），没有就用静态海报（StreamingAssets/Channel/poster_&lt;id&gt;.png，Tools/poster_gen.py 生成）；义体三选一用诊所的海报
     ///   背后  一条斜着切过屏幕的 AI 色带，压暗的画面
     ///   右边  标题、AI 的一句台词，三张斜着的选项卡：动作槽 / 分类、名字、效果、已有几级；选中的那张翻成白底黑字、往外顶出来，后面垫一块 AI 色
     /// 打开时游戏暂停；必须选一个才能关。键盘 ↑↓/WS + E/Enter/空格，1–3 直接选；手柄十字键/摇杆 + A；鼠标悬停 + 点击。
@@ -24,6 +24,7 @@ namespace NeonDrift
         List<BuffDef> opts;
         Action<BuffDef> onPick;
         Texture2D poster;
+        LivePortrait live;                                                    // Live2D 式分层立绘（有就用它，没有退回静态海报）
         Color col;
         string kicker, title, quote;
         int sel, ai;
@@ -32,6 +33,8 @@ namespace NeonDrift
         bool stickUp, stickDown;
 
         static readonly Dictionary<string, Texture2D> posters = new Dictionary<string, Texture2D>();
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() { posters.Clear(); unblockAt = 0f; }      // 项目不重载脚本域：上一局的贴图已销毁
         static Texture2D Poster(string id)
         {
             if (posters.TryGetValue(id, out var tex)) return tex;
@@ -70,6 +73,8 @@ namespace NeonDrift
                 m.title = Loc.T("Choose an implant");
                 m.quote = Loc.T("\"Pick one. Anesthetic is extra. Kidding.\"");
             }
+            m.live = LivePortrait.Get(ai >= 0 ? Protocols.AiId[ai] : "clinic");
+            m.live?.Restart();
             GreyboxHUD.Message("", 0f);                                     // 底下的提示 / AI 对话框收起来
             Sfx.Play("swap", 0.6f, null, 0f);
         }
@@ -123,6 +128,15 @@ namespace NeonDrift
             onPick?.Invoke(b);
         }
 
+        /// <summary>自动截图用（AutoShot）：不选、直接关掉，不触发 onPick。</summary>
+        public static void Dismiss()
+        {
+            if (I == null || !I.open) return;
+            I.open = false; I.picking = false; I.opts = null;
+            unblockAt = Time.unscaledTime + 0.2f;
+            Time.timeScale = 1f;
+        }
+
         void LateUpdate() { if (open) Time.timeScale = 0f; }             // 顿帧、慢动作结束时会把时间调回 1，这里每帧压回去
 
         // ---------------------------------------------------------------- 画面
@@ -130,6 +144,7 @@ namespace NeonDrift
         static readonly Color InkC = new Color(0.047f, 0.04f, 0.055f), PaperC = new Color(0.965f, 0.94f, 0.91f);
 
         /// <summary>海报显示倍数（以 270×400 为一倍；图本身是 540×800，1080p 下正好一比一）：屏幕高度的 0.78，太宽再缩。</summary>
+        const float FigureScale = 1.3f;                                 // 动态立绘相对原海报尺寸的放大倍数
         static float PosterPs(float s)
         {
             float ps = Screen.height * 0.78f / 400f;
@@ -173,16 +188,30 @@ namespace NeonDrift
                 }
             GUI.matrix = m0;
 
-            // 海报：从左边滑进来，歪一点，后面一块黑影
-            if (poster != null)
+            // 海报：从左边滑进来，歪一点，后面一块黑影。有分层立绘就画动起来的那张（跟着鼠标有一点视差）
+            if (poster != null || live != null)
             {
-                float ps = PosterPs(s);
+                Texture tex = poster;
+                if (live != null)
+                {
+                    Vector2 par = Vector2.zero;
+                    if (Mouse.current != null && !UiKit.Pad)
+                    {
+                        var mp = Mouse.current.position.ReadValue();
+                        par = new Vector2(Mathf.Clamp(mp.x / Screen.width * 2f - 1f, -1f, 1f), Mathf.Clamp(1f - mp.y / Screen.height * 2f, -1f, 1f));
+                    }
+                    tex = live.Render(par);
+                }
+                // 动态立绘是透明底的形象，画大一点（1.3 倍），中心对着原来海报的位置；卡片的位置不变，叠一点没关系（卡片画在上面）
+                float ps0 = PosterPs(s), ps = ps0 * (live != null ? FigureScale : 1f);
                 float pw = 270 * ps, ph = 400 * ps;
                 float slide = Ease((t - 0.05f) / 0.3f);
-                var pr = new Rect(46 * s - (1f - slide) * (pw + 80 * s), Screen.height * 0.5f - ph * 0.5f, pw, ph);
+                float px0 = Mathf.Max(8 * s, 46 * s + 270 * ps0 * 0.5f - pw * 0.5f), py0 = Screen.height * 0.5f - ph * (live != null ? 0.47f : 0.5f);
+                var pr = new Rect(px0 - (1f - slide) * (pw + 80 * s), py0, pw, ph);
                 GUIUtility.RotateAroundPivot(-4f, pr.center);
-                UiKit.Fill(new Rect(pr.x + 10 * s, pr.y + 10 * s, pr.width, pr.height), new Color(InkC.r, InkC.g, InkC.b, 0.9f * a));
-                if (Event.current.type == EventType.Repaint) GUI.DrawTexture(pr, poster, ScaleMode.StretchToFill, true);
+                // 静态海报是一张方图，后面垫一块黑影；动态立绘是透明底的形象，不加框不垫底
+                if (live == null) UiKit.Fill(new Rect(pr.x + 10 * s, pr.y + 10 * s, pr.width, pr.height), new Color(InkC.r, InkC.g, InkC.b, 0.9f * a));
+                if (Event.current.type == EventType.Repaint) GUI.DrawTexture(pr, tex, ScaleMode.StretchToFill, live != null);
                 GUI.matrix = m0;
             }
 

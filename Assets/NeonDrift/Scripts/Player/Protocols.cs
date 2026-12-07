@@ -65,13 +65,25 @@ namespace NeonDrift
             P(2, "m_crit", "Crit", "Exploit", "Always crit stunned enemies"),
         };
 
-        /// <summary>入侵：随机一个还有协议没拿过的 AI，出它的三个协议（不够三个就从别的 AI 补）。</summary>
-        public static List<BuffDef> Offer(System.Random rng, PlayerController p, out int ai)
+        /// <summary>入侵：挑一个 AI，出它的三个协议（不够三个就从别的 AI 补）。force ≥ 0 时就是它（登场剧情）；
+        /// 否则从已经登场、还有协议没拿的 AI 里按 AiDebut.Weight 加权随机。</summary>
+        public static List<BuffDef> Offer(System.Random rng, PlayerController p, out int ai, int force = -1)
         {
             var ais = new List<int>();
             for (int i = 0; i < AiName.Length; i++)
                 foreach (var b in All) if (b.ai == i && p.N(b.id) == 0) { ais.Add(i); break; }
-            ai = ais.Count > 0 ? ais[rng.Next(ais.Count)] : rng.Next(AiName.Length);
+            if (force >= 0) ai = force;
+            else
+            {
+                float total = 0f; foreach (int i in ais) total += AiDebut.Weight(i, ais.Count);
+                if (total <= 0f) ai = ais.Count > 0 ? ais[rng.Next(ais.Count)] : rng.Next(AiName.Length);
+                else
+                {
+                    float r = (float)rng.NextDouble() * total; ai = ais[ais.Count - 1];
+                    foreach (int i in ais) { r -= AiDebut.Weight(i, ais.Count); if (r <= 0f) { ai = i; break; } }
+                }
+            }
+            AiDebut.Picked(ai);
             var mine = new List<BuffDef>(); var rest = new List<BuffDef>();
             foreach (var b in All) if (p.N(b.id) == 0) (b.ai == ai ? mine : rest).Add(b);
             var result = new List<BuffDef>();

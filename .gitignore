@@ -51,3 +51,9 @@ desktop.ini
 # Python 生成脚本的缓存
 __pycache__/
 *.pyc
+
+# 截图（F12 和自动截图，给协作者看画面用）
+/Screenshots/
+
+# Unity MCP 本地连接配置（每台电脑不同，不提交）
+/.mcp.json

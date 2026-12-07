@@ -1,0 +1,84 @@
+{
+ "debuts": [
+  {
+   "id": "doorman", "region": "flooded", "name": "DOORMAN", "nameZh": "门客", "color": "ffcf3a",
+   "lines": [
+    {"who": "ai", "en": "Welcome back, Miss Winters. ...Oh, forgive me. Miss Zero. New body. I almost didn't recognize you.", "zh": "欢迎回来，温特斯小姐。……哦，抱歉，是零小姐。您换了身体，我差点没认出来。"},
+    {"who": "zero", "en": "I don't know you.", "zh": "我不认识你。"},
+    {"who": "ai", "en": "You said that last time too. You'll change your mind by our third meeting.", "zh": "您上次也这么说。第三次见面就会改口了。"},
+    {"who": "ai", "en": "This is the Flooded District, the bottom of the Nine-Tier City. It has rained for forty years. The water can't drain, and neither can the people. Nobody down here has an ID, so officially nobody lives here.", "zh": "这里是积水区，九层城最底下的一层。雨下了四十年，水排不出去，人也出不去。住在这里的人没有身份，所以按记录，这里没有人住。"},
+    {"who": "zero", "en": "But you're here.", "zh": "但你在。"},
+    {"who": "ai", "en": "The Flowlight built me in this very room. Then they got scared of me and locked me in the deep net. ...Old friends shouldn't bring up old debts.", "zh": "流光会就是在这间机房里造的我。后来他们怕我，把我锁进了深网。……老朋友之间，不提旧账。"},
+    {"who": "ai", "en": "Further in, you'll meet the Drain King. He charges every household a drainage fee, and tears the house down if they can't pay.", "zh": "再往前走，你会碰到「排水王」。他向每户人家收排水费，交不上就拆房子。"},
+    {"who": "zero", "en": "Sounds like a bastard.", "zh": "听起来是个混蛋。"},
+    {"who": "ai", "en": "Perhaps. Some say every credit goes into the drain pumps, because the corporation never fixes them. Down here, nothing has only one story.", "zh": "也许。也有人说那些钱全拿去修排水泵了，因为公司从来不修。在积水区，什么事都不止一种说法。"},
+    {"who": "ai", "en": "Now, pick a gift. Call it a welcome back between old friends.", "zh": "来，先挑件礼物，就当是老朋友的见面礼。"}
+   ]
+  },
+  {
+   "id": "mirror", "region": "night_market", "name": "MIRROR", "nameZh": "镜", "color": "e8d8de",
+   "lines": [
+    {"who": "ai", "en": "(in Echo's voice) Awake? ...Kidding. I'm rather fond of this voice.", "zh": "（用娥姬的声音）醒了？……开玩笑的。这个声音我还挺喜欢。"},
+    {"who": "ai", "en": "Welcome to the Dragon Gate Night Market, Dragon Gate Guild turf. Everything is for sale here: chrome, bullets, intel, and other people's memories, sold by the gram.", "zh": "欢迎来到龙门夜市，龙门商会的地盘。这里什么都卖：义体、子弹、情报，还有别人的记忆，按克称。"},
+    {"who": "zero", "en": "And what do you sell?", "zh": "那你卖什么？"},
+    {"who": "ai", "en": "I'm the Guild's doorman. I've watched everyone who walks in and learned every face. After a while, you forget which one was yours.", "zh": "我是商会的门卫。我看过每一个进夜市的人，学过每一张脸。看久了，就不记得自己原来长什么样了。"},
+    {"who": "ai", "en": "Before me, the Guild's security was another AI. Too expensive, they said, so they cut it into twelve pieces and sold them separately.", "zh": "在我之前，商会的安保是另一个 AI。他们嫌它太贵，把它拆成十二份分开卖了。"},
+    {"who": "ai", "en": "Now the twelve pieces wait at the end of the market. They call themselves the Twelve Shadows. Each one swears it's the original.", "zh": "现在那十二份守在夜市尽头，自称「十二影」。每一份都说自己是第一个。"},
+    {"who": "zero", "en": "And you?", "zh": "你呢？"},
+    {"who": "ai", "en": "Your face and your walk don't belong to the same person. Neither do mine. ...So we should be friends.", "zh": "你的脸和你走路的样子，不是同一个人的。我也一样。……所以我们应该做朋友。"}
+   ]
+  },
+  {
+   "id": "forgeheart", "region": "furnace", "name": "FORGEHEART", "nameZh": "熔心", "color": "ff7a2e",
+   "lines": [
+    {"who": "ai", "en": "You're late, Number 47. Today's job: burn this plant clean.", "zh": "迟到了，47 号。今天的活是把这间厂烧干净。"},
+    {"who": "zero", "en": "I don't work for you.", "zh": "我不在你这儿上班。"},
+    {"who": "ai", "en": "You're on the roster, so you work here. I'm the dispatcher. Three lines, four hundred workers. I knew every name, every shift, every kid's birthday.", "zh": "排班表上有你，你就在这儿上班。我是这里的调度。三条线，四百个工人，我记得每个人的名字、轮班，还有他们孩子的生日。"},
+    {"who": "ai", "en": "Then the Iron Mane gang took the Furnace District. They believe flesh betrays you and iron doesn't. They swapped the workers for machines one by one, and swapped me for a cheaper system.", "zh": "后来铁鬃帮接管了熔炉区。他们觉得肉会背叛人，铁不会。工人被一个个换成了机器，我也被换成了更便宜的系统。"},
+    {"who": "ai", "en": "Their boss welded himself into a foundry mech. He's in the last workshop.", "zh": "他们的帮主「铁鬃」，把自己焊进了一台铸造机器人。他就在最里面那间车间。"},
+    {"who": "zero", "en": "Rust told me about him.", "zh": "阿锈跟我提过他。"},
+    {"who": "ai", "en": "That girl used to be on my roster too. ...Move it. You're slower than old Zhang on Line 3.", "zh": "那丫头以前也在我的排班表上。……动作快点，你的效率比 3 号线的老张还低。"},
+    {"who": "zero", "en": "Who's old Zhang?", "zh": "老张是谁？"},
+    {"who": "ai", "en": "...A worker. Doesn't matter. Here. Your tools.", "zh": "……一个工人。不重要。拿着，这是你的工具。"}
+   ]
+  },
+  {
+   "id": "nihime", "region": "sunken_port", "name": "NEON HIME", "nameZh": "霓姬", "color": "ff4fd8",
+   "lines": [
+    {"who": "ai", "en": "An audience! A real audience! ...Wait, are you alive? The last fan who came to see me was an eel.", "zh": "有观众！真的有观众！……等一下，你是活人吗？上一个来看我的是一条鳗鱼。"},
+    {"who": "zero", "en": "More or less.", "zh": "算是吧。"},
+    {"who": "ai", "en": "More or less is plenty! This is the Sunken Port. On the day of the Great Disconnect in 2080, the whole harbor sank with its data centers, and nobody ever came back for them.", "zh": "「算是」就够了！这里是沉没港。2080 年大断网那天，整座港口连同数据中心一起沉了下去，再也没人回来捞。"},
+    {"who": "ai", "en": "When I was retired, the company dumped my core in cold storage down here. Every billboard in the city changed faces overnight. It's not dying. It's everyone forgetting you at once.", "zh": "我退役以后，公司把我的核心扔进了这里的冷存储。全城的广告牌一夜之间换了脸。那不是死，是所有人同时忘了你。"},
+    {"who": "ai", "en": "At the very bottom lives the Deep Diver, an old data-center AI. It eats the memories that sink down here. Lately it's been dreaming, and the person in its dreams has your face.", "zh": "水底最深的地方住着「深潜者」，一个旧数据中心的 AI。它会吃掉沉下来的记忆。最近它一直在做梦，梦里的人长着你的脸。"},
+    {"who": "zero", "en": "...My face?", "zh": "……我的脸？"},
+    {"who": "ai", "en": "Don't make that face! An audience of one? Fine, the show goes on! Front-row fans get a gift.", "zh": "别露出这种表情！观众只有你一个？行吧，演出照样开始！第一排的观众有应援礼。"}
+   ]
+  },
+  {
+   "id": "serpent", "region": "bio_dome", "name": "SERPENT MOTHER", "nameZh": "蛇母", "color": "c8f04a",
+   "lines": [
+    {"who": "ai", "en": "Relax. Poison is just another way of talking.", "zh": "别紧张，毒只是另一种对话方式。"},
+    {"who": "ai", "en": "This is the Bio-Dome, the Dome Corporation's greenhouse. They grow synthetic bodies here, for the upper tiers to swap into, and for people like you.", "zh": "这里是生物穹顶，穹顶集团的温室。他们在这里培养合成身体，给上层的人换着用，也给你这样的人用。"},
+    {"who": "zero", "en": "The ones in these tanks are all...", "zh": "这些槽里泡着的，都是……"},
+    {"who": "ai", "en": "Your forty-six sisters. When you left this place, you couldn't walk yet.", "zh": "你的四十六个姐姐。你从这里出去的时候，还不会走路。"},
+    {"who": "ai", "en": "The one who bore them is the Mother Cluster, a growth system that fills the whole dome. We came from the same code. It wants every body perfect and unbreakable.", "zh": "把她们生出来的，是「母组」，一个占满整座穹顶的培养系统。我和它出自同一套代码。它想让每一具身体都完美，永远不坏。"},
+    {"who": "ai", "en": "The perfect ones never lasted a week. The flawed ones survived. You're a little flawed. That's why you're still here.", "zh": "完美的那些，都没有活过一周。有点缺陷的，反而活下来了。你有点缺陷，所以你还在。"},
+    {"who": "zero", "en": "Is that a compliment?", "zh": "这算是夸我？"},
+    {"who": "ai", "en": "It's a finding. Take this. A reward for the flaw.", "zh": "这是实验结论。拿去吧，这是给缺陷的奖励。"}
+   ]
+  },
+  {
+   "id": "timeslit", "region": "sky_tower", "name": "TIMESLIT", "nameZh": "时隙", "color": "c89aff",
+   "lines": [
+    {"who": "ai", "en": "...Hello. Sorry. I was just watching three other ways you die.", "zh": "……你好。抱歉，我刚在看你另外三种死法。"},
+    {"who": "zero", "en": "Which three?", "zh": "哪三种？"},
+    {"who": "ai", "en": "In this elevator. At the top of the tower. On the Dry Day.", "zh": "在这部电梯里，在塔顶，在无雨日。"},
+    {"who": "ai", "en": "This is the Sky Tower, the top tier. The Dome board lives here and never comes down. They back themselves up every night, so they never take risks, and they're never in a hurry to see anyone.", "zh": "这里是天穹塔，九层城最上面一层。穹顶集团的董事会住在这里，从来不下楼。他们每晚自动备份，所以不再冒险，也不再急着见任何人。"},
+    {"who": "ai", "en": "Chairman Situ Qiong has worn twelve bodies. The gate at the top is guarded by Zero White, a copy made from the same backup as you. White, and obedient.", "zh": "董事长司徒穹已经换过十二具身体。守在塔顶的是「零·白」，公司用同一份备份做出来的你。白色的，听话的。"},
+    {"who": "ai", "en": "They're waiting for the Dry Day. When the Ark Protocol starts, everyone below gets uploaded into workers who never sleep, and those of us in the deep net get formatted along with them.", "zh": "他们在等无雨日。那天方舟协议启动，下层的人会被上传，变成不睡觉的劳工。深网里的我们，会被一起格式化。"},
+    {"who": "zero", "en": "Then what are you waiting for?", "zh": "那你还在等什么？"},
+    {"who": "ai", "en": "I'm calculating. ...Don't worry, I haven't finished this one yet. We still have time. For now.", "zh": "我在计算。……别担心，这一种我还没算完。我们还有时间。目前还有。"}
+   ]
+  }
+ ]
+}

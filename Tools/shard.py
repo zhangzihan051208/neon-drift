@@ -13,8 +13,20 @@ def hexc(h): return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
 def rgba(h, a=255): return hexc(h) + (a,)
 
 class Canvas:
+    """画布。分层：c.layer(名字, 动法) 之后画的东西都进新的一层（透明底），给游戏里做 Live2D 式的分层动画。
+    动法：bg 背景（只做视差）、back 头后面的东西（跟着头、自己再飘）、body 身体（呼吸）、head 头（歪头、点头）、
+    eyes 眼睛（跟着头 + 眨眼）、mouth 嘴（跟着头 + 说话）、front 头前面的东西（刘海、帽子，跟着头再飘）、arm 手臂（绕底部轻摆）、fx 漂浮物（上下浮动）。"""
     def __init__(s, bg="#f6f2ee"):
-        s.im = Image.new("RGBA", (W, H), rgba(bg)); s.d = ImageDraw.Draw(s.im)
+        s.layers = []
+        s.layer("bg", "bg", bg)
+    def layer(s, name, kind, bg=None):
+        im = Image.new("RGBA", (W, H), rgba(bg) if bg else (0, 0, 0, 0))
+        s.layers.append((name, kind, im)); s.im = im; s.d = ImageDraw.Draw(im)
+    def flat(s):
+        """所有层叠成一张（出静态海报用）。"""
+        out = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+        for _, _, im in s.layers: out.alpha_composite(im)
+        return out
     def poly(s, pts, col, outline=None, width=0):
         pts = [(float(x), float(y)) for x, y in pts]
         s.d.polygon(pts, fill=rgba(col) if isinstance(col, str) else col)
@@ -27,7 +39,6 @@ class Canvas:
         s.d.line([(float(x), float(y)) for x, y in pts], fill=rgba(col), width=int(w), joint="curve")
     def arc(s, cx, cy, rx, ry, a0, a1, col, w):
         s.d.arc([cx - rx, cy - ry, cx + rx, cy + ry], a0, a1, fill=rgba(col), width=int(w))
-    def layer(s): return Canvas.__new__(Canvas)
 
 def rot(p, c, a):
     x, y = p[0] - c[0], p[1] - c[1]; ca, sa = math.cos(a), math.sin(a)

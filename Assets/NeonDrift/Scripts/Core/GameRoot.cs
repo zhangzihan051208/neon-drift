@@ -51,6 +51,7 @@ namespace NeonDrift
             Projectile.ClearAll();
             foreach (var p in Pickup.All.ToArray()) Destroy(p.gameObject);
             RunComplete = false;
+            AiDebut.OnRunStart();
             Room = null;
             RoomIndex = 1;
             Player = PlayerController.Spawn(Vector2.zero);
