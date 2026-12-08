@@ -6,6 +6,7 @@ namespace NeonDrift
     /// 穿刺手（突刺型近战）：比拾荒刀手快、血薄。靠近到 3.6 格内，地上先亮出一条红色刺击线（预警 0.45 秒），
     /// 然后沿这条线猛地刺出约 3.6 格，线上的人都会被刺中。看到红线往侧面走或者闪移穿过去就能躲。
     /// </summary>
+    /// 外观：StreamingAssets/Enemies/stabber/（idle、walk、windup 收矛 = 预警、attack 突刺、hurt、death）。
     public class StabberEnemy : Enemy
     {
         public float speed = 3.8f, windup = 0.45f, lungeSpeed = 18f, lungeTime = 0.2f, recover = 0.8f, attackRange = 3.6f, damage = 1f;
@@ -17,6 +18,17 @@ namespace NeonDrift
         protected override float MaxHp => 2.2f;
         protected override Color BodyColor => Sprites.Hex("6a4a3a");
         protected override Vector2Int BodyPixels => new Vector2Int(20, 46);
+        protected override string ArtId => "stabber";
+        protected override float ArtScale => 1.05f;
+        float attackAnimT;
+
+        protected override void AnimateArt()
+        {
+            if (attackAnimT > 0f) attackAnimT -= Time.deltaTime;
+            if (state == State.Windup) { art.Face(dir); art.Play("windup", 4f / windup, false); return; }
+            if (attackAnimT > 0f) { art.Face(dir); art.Play("attack", 14f, false); return; }        // 刺出 + 收矛，约 0.43 秒
+            base.AnimateArt();
+        }
 
         protected override void OnBuilt()
         {
@@ -43,11 +55,12 @@ namespace NeonDrift
         protected override void Think(Vector2 target, Health targetHp)
         {
             Vector2 to = target - Pos;
+            if (state == State.Chase || state == State.Recover) faceDir = to;
             switch (state)
             {
                 case State.Chase:
                     rb.linearVelocity = to.normalized * speed;
-                    if (to.magnitude < attackRange) { state = State.Windup; t = windup; dir = to.normalized; Telegraph(true); }
+                    if (to.magnitude < attackRange) { state = State.Windup; t = windup; dir = to.normalized; Telegraph(true); art?.Play("windup", 4f / windup, false, true); }
                     break;
                 case State.Windup:
                     rb.linearVelocity = Vector2.zero;
@@ -57,9 +70,9 @@ namespace NeonDrift
                     if (t <= 0f)
                     {
                         state = State.Lunge; t = lungeTime; hitThis = false; Telegraph(false); ShowLine(0f);
+                        attackAnimT = 0.43f; art?.Play("attack", 14f, false, true);
                         Sfx.Play("enemy_lunge", 1f, Pos);
-                        PixelFx.Play(PixelFx.Thrust(Mathf.RoundToInt(attackRange * Sprites.PPU * 0.6f), false, false), Center, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg,
-                                     Allied ? AllyRing : Sprites.Hex("ff5a4a"), 22f, 6000, false, transform);
+                        EnemyFx.Thrust(Center, Mathf.Atan2(dir.y, dir.x) * Mathf.Rad2Deg, attackRange * 0.6f, transform, Allied);
                     }
                     break;
                 case State.Lunge:

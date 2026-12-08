@@ -35,10 +35,11 @@ namespace NeonDrift
         }
 
         // AI 对话框（幽灵频道入侵）：左边半身像，右边名字、台词、提示
-        static Texture2D spkFace; static Color spkCol; static string spkName = "", spkLine = "", spkHint = "";
+        static Texture2D spkFace; static Color spkCol; static string spkName = "", spkLine = "", spkHint = "", spkTag = "GHOST CHANNEL BREACH";
         static float spkT, spkAge;
-        public static void Speaker(Texture2D face, Color color, string name, string line, string hint, float seconds)
+        public static void Speaker(Texture2D face, Color color, string name, string line, string hint, float seconds, string tag = "GHOST CHANNEL BREACH")
         {
+            spkTag = tag;
             spkFace = face; spkCol = color; spkName = name; spkLine = line; spkHint = hint;
             spkT = seconds; spkAge = 0f; msgT = 0f;
         }
@@ -117,12 +118,12 @@ namespace NeonDrift
             float right = Screen.width - 10 * s, y = 10 * s;
             if (room != null)
             {
-                string kind = room.Kind == RoomKind.Shop ? "Black Market" : room.Kind == RoomKind.Event ? "Event" : room.Kind == RoomKind.Signal ? "Ghost Channel" : "Combat";
+                string kind = room.Kind == RoomKind.Shop ? "Black Market" : room.Kind == RoomKind.Event ? "Event" : room.Kind == RoomKind.Signal ? "Ghost Channel" : room.Kind == RoomKind.Boss ? "Pump Station No. 4" : "Combat";
                 var r = new Rect(right - 220 * s, y, 220 * s, 38 * s);
                 UiKit.Panel(r, new Color(UiKit.Amber.r, UiKit.Amber.g, UiKit.Amber.b, 0.55f));
                 UiKit.Text(new Rect(r.x + 10 * s, r.y + 3 * s, r.width - 20 * s, 16 * s), T("FLOODED DISTRICT"), UiKit.St(11, TextAnchor.MiddleLeft, true), UiKit.Amber);
-                UiKit.Text(new Rect(r.x + 10 * s, r.y + 3 * s, r.width - 20 * s, 16 * s), Loc.T("ROOM {0}/{1}", room.Index, WorldBuilder.Part1Rooms), UiKit.St(9, TextAnchor.MiddleRight), UiKit.Ink);
-                string state = room.Cleared ? T("CLEARED")
+                UiKit.Text(new Rect(r.x + 10 * s, r.y + 3 * s, r.width - 20 * s, 16 * s), (room.Kind == RoomKind.Boss ? T("BOSS") : Loc.T("ROOM {0}/{1}", room.Index, WorldBuilder.Part1Rooms)), UiKit.St(9, TextAnchor.MiddleRight), UiKit.Ink);
+                string state = room.Cleared ? T("CLEARED") : room.Kind == RoomKind.Boss ? T("DRAIN KING")
                              : Loc.T("WAVE {0}/{1}", room.Wave, room.WaveCount) + "  ·  " + Loc.T("{0} LEFT", room.Alive);
                 UiKit.Text(new Rect(r.x + 10 * s, r.y + 19 * s, r.width - 20 * s, 14 * s), T(kind), UiKit.St(9), UiKit.Dim);
                 UiKit.Text(new Rect(r.x + 10 * s, r.y + 19 * s, r.width - 20 * s, 14 * s), state, UiKit.St(9, TextAnchor.MiddleRight, true), room.Cleared ? UiKit.Amber : UiKit.Ink);
@@ -352,7 +353,7 @@ namespace NeonDrift
                 GUI.color = o;
             }
             float x = r.x + 8 * s + face + 10 * s, tw = r.xMax - x - 14 * s;
-            UiKit.Header(new Rect(x, r.y + 4 * s, tw, 16 * s), T("GHOST CHANNEL BREACH") + "  ·  " + name, new Color(spkCol.r, spkCol.g, spkCol.b, a), 11f);
+            UiKit.Header(new Rect(x, r.y + 4 * s, tw, 16 * s), T(spkTag) + "  ·  " + name, new Color(spkCol.r, spkCol.g, spkCol.b, a), 11f);
             var st = UiKit.St(11, TextAnchor.UpperLeft, false, true);
             UiKit.Text(new Rect(x, r.y + 21 * s, tw, 24 * s), line, st, new Color(UiKit.Ink.r, UiKit.Ink.g, UiKit.Ink.b, a));
             UiKit.Text(new Rect(x, r.yMax - 15 * s, tw, 13 * s), hint, UiKit.St(9, TextAnchor.MiddleLeft), new Color(UiKit.Dim.r, UiKit.Dim.g, UiKit.Dim.b, a));

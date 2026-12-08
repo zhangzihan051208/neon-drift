@@ -19,7 +19,8 @@ namespace NeonDrift
         {
             new Vector2Int(27, 24), new Vector2Int(30, 22), new Vector2Int(25, 25), new Vector2Int(32, 20), new Vector2Int(22, 28),
         };
-        static readonly Vector2Int SmallSize = new Vector2Int(22, 20);      // 黑市和事件房小一点
+        static readonly Vector2Int SmallSize = new Vector2Int(22, 20);
+        static readonly Vector2Int BossSize = new Vector2Int(60, 36);       // 4 号泵站：又大又空      // 黑市和事件房小一点
 
         PlayerController player;
         System.Random rng;
@@ -41,9 +42,9 @@ namespace NeonDrift
             if (Current != null) { Current.gameObject.SetActive(false); Destroy(Current.gameObject); }
             Projectile.ClearAll();
             Step++;
-            var size = kind != RoomKind.Combat ? SmallSize : Step == 1 ? Sizes[0] : Sizes[rng.Next(Sizes.Length)];
+            var size = kind == RoomKind.Boss ? BossSize : kind != RoomKind.Combat ? SmallSize : Step == 1 ? Sizes[0] : Sizes[rng.Next(Sizes.Length)];
             bool last = Step >= Part1Rooms;
-            RoomKind[] exits = last ? new[] { RoomKind.Boss }
+            RoomKind[] exits = kind == RoomKind.Boss ? new RoomKind[0] : last ? new[] { RoomKind.Boss }
                              : Step == ForkAt ? new[] { RoomKind.Combat, RoomKind.Shop, RoomKind.Event, RoomKind.Signal }
                              : new[] { RoomKind.Combat };
             Current = RoomDirector.Build(transform, Step, last, 0, 0, size.x, size.y, Side.None, 0, Side.None, 0, player, rng, kind, exits);

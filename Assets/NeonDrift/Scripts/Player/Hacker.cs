@@ -76,6 +76,9 @@ namespace NeonDrift
         }
 
         /// <summary>8 格内、越靠近瞄准方向越优先。</summary>
+        /// <summary>其他能骇入的场景物件（Boss 房的变电箱）。</summary>
+        public static readonly System.Collections.Generic.List<IHackable> Extra = new System.Collections.Generic.List<IHackable>();
+
         IHackable FindTarget()
         {
             Vector2 from = (Vector2)p.transform.position + Vector2.up * 1f;
@@ -91,6 +94,7 @@ namespace NeonDrift
             }
             foreach (var e in Enemy.All) Consider(e);
             foreach (var s in ShockPuddle.All) Consider(s);
+            foreach (var x in Extra) Consider(x);
             return best;
         }
     }

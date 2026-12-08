@@ -60,10 +60,13 @@ namespace NeonDrift
         }
 
         /// <summary>敌人被打死：爆开、留下残骸、音效、震屏、停顿。finalKill：战斗房最后一个敌人（清场慢动作）。</summary>
-        public static void EnemyDied(Vector2 feet, Vector2 center, float halfWidth, Color body, bool finalKill)
+        public static void EnemyDied(Vector2 feet, Vector2 center, float halfWidth, Color body, bool finalKill, bool burst = true)
         {
-            Effects.Burst(center, body);
-            Debris.Wreck(feet, center, halfWidth * 2f, body);
+            if (burst)
+            {
+                Effects.Burst(center, body);
+                Debris.Wreck(feet, center, halfWidth * 2f, body);
+            }
             Sfx.Play("enemy_death", 1f, center);
             CameraRig.Shake(0.12f);
             GameRoot.Hitstop(0.035f);

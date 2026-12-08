@@ -1,0 +1,14 @@
+{
+ "_cell_w": 179,
+ "_cell_h": 130,
+ "_note": "帧宽高相同；断柱底边在每帧同一位置，脚底 pivot 取断柱底边中点",
+ "idle": {
+  "frames": 4
+ },
+ "talk": {
+  "frames": 6
+ },
+ "look": {
+  "frames": 6
+ }
+}

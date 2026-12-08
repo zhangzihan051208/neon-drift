@@ -10,7 +10,7 @@ namespace NeonDrift
     /// 一个街区：菱形场地 + 后方两面墙 + 前方护栏 + 掩体 + 波次刷怪。
     /// 玩家走进来后入口和出口被闸门封住，清完敌人后出口打开。
     /// </summary>
-    public class RoomDirector : MonoBehaviour
+    public partial class RoomDirector : MonoBehaviour
     {
         public const int GateWidth = 6;      // 门洞 6 格宽：人物放大后 3 格太窄，新的大门图也是按 6 格做的
 
@@ -78,6 +78,7 @@ namespace NeonDrift
 
         void Generate(System.Random rng)
         {
+            if (Kind == RoomKind.Boss) { GenerateBoss(rng); return; }        // 4 号泵站：单独的场地（RoomDirector.Boss.cs）
             int x0 = bx, y0 = by, x1 = bx + gx, y1 = by + gy;
             var t = transform;
 
@@ -353,6 +354,8 @@ namespace NeonDrift
 
         /// <summary>房子后面那一圈平台的深度（格），按实际摆上去的房子最深的那栋算。</summary>
         public int BackNE { get; private set; } = 2;
+        /// <summary>Boss 战打完了（战后场地已经换好）。</summary>
+        public void MarkCleared() => Cleared = true;
         public int BackNW { get; private set; } = 2;
 
         /// <summary>
@@ -563,7 +566,7 @@ namespace NeonDrift
             return tpos.x > bx + inset && tpos.x < bx + gx - inset && tpos.y > by + inset && tpos.y < by + gy - inset;
         }
 
-        public Vector2 SpawnPoint => Iso.W(bx + 2.5f, by + gy - 2.5f);
+        public Vector2 SpawnPoint => Kind == RoomKind.Boss ? Iso.W(bx + gx * 0.5f, by + gy - 3.5f) : Iso.W(bx + 2.5f, by + gy - 2.5f);
         public Vector2 Center => Iso.W(bx + gx / 2f, by + gy / 2f);
 
         void Update()
@@ -575,6 +578,7 @@ namespace NeonDrift
         void Begin()
         {
             Started = true;
+            if (Kind == RoomKind.Boss) { BeginBoss(); return; }
             if (Kind != RoomKind.Combat)
             {
                 Cleared = true;
@@ -601,13 +605,37 @@ namespace NeonDrift
                 var spots = new List<Vector2>();
                 for (int tries = 0; spots.Count < n && tries < 400; tries++)
                 {
-                    float tx = bx + 1.5f + (float)rng.NextDouble() * (gx - 3), ty = by + 1.5f + (float)rng.NextDouble() * (gy - 3);
+                    // 只在敌人允许走的范围里刷（离房子 Enemy.BackMargin 格、离护栏 Enemy.FrontMargin 格以内不刷）
+                    float span = Enemy.BackMargin + Enemy.FrontMargin;
+                    float tx = bx + Enemy.BackMargin + (float)rng.NextDouble() * (gx - span), ty = by + Enemy.BackMargin + (float)rng.NextDouble() * (gy - span);
                     Vector2 p = Iso.W(tx, ty);
                     if (Vector2.Distance(p, player.transform.position) < 3.5f) continue;
                     if (Physics2D.OverlapCircle(p + Vector2.up * 0.25f, 0.5f) != null) continue;
                     bool close = false;
                     foreach (var s in spots) if (Vector2.Distance(s, p) < 1.2f) close = true;
                     if (!close) spots.Add(p);
+                }
+                bool turretWave = Wave == 1 && Index >= 2;
+                List<Rect> blockers = null;
+                if (turretWave)
+                {
+                    blockers = TurretBlockers();
+                    if (!spots.Exists(q => TurretClear(q, blockers)))
+                    {
+                        // 现有的刷怪点都挨着房子、栏杆或物件：另找一个空旷的地方给炮台，找不到这一波就不放炮台
+                        for (int tries = 0; tries < 300; tries++)
+                        {
+                            float span = Enemy.BackMargin + Enemy.FrontMargin;
+                            float tx = bx + Enemy.BackMargin + (float)rng.NextDouble() * (gx - span), ty = by + Enemy.BackMargin + (float)rng.NextDouble() * (gy - span);
+                            Vector2 q = Iso.W(tx, ty);
+                            if (Vector2.Distance(q, player.transform.position) < 5f || !TurretClear(q, blockers)) continue;
+                            bool close = false;
+                            foreach (var o in spots) if (Vector2.Distance(o, q) < 1.2f) close = true;
+                            if (close) continue;
+                            if (spots.Count > 0) spots[spots.Count - 1] = q; else spots.Add(q);
+                            break;
+                        }
+                    }
                 }
                 var markers = new List<GameObject>();
                 foreach (var s in spots)
@@ -623,8 +651,16 @@ namespace NeonDrift
                 spots.Sort((a, b) => Vector2.Distance(a, player.transform.position).CompareTo(Vector2.Distance(b, player.transform.position)));
                 int ranged = Index == 1 && Wave == 1 ? 0 : Mathf.Min(spots.Count / 3, 1 + (Index - 1) / 2);
                 if (spots.Count - ranged < 1) ranged = Mathf.Max(0, spots.Count - 1);
-                bool turret = Wave == 1 && Index >= 2;                       // 第 2 间开始，第一波的远程里有一座炮台（能被骇入策反）
+                bool turret = turretWave;                                    // 第 2 间开始，第一波的远程里有一座炮台（能被骇入策反）
                 if (turret && ranged == 0 && spots.Count > 1) ranged = 1;
+                if (turret && ranged > 0)
+                {
+                    // 炮台不动，必须站在空地上：从远到近挑第一个不压着房子、栏杆、物件的点，换到炮台那一格
+                    int slot = spots.Count - ranged, pick = -1;
+                    for (int j = spots.Count - 1; j >= 0 && pick < 0; j--) if (TurretClear(spots[j], blockers)) pick = j;
+                    if (pick < 0) turret = false;
+                    else { var tmp = spots[slot]; spots[slot] = spots[pick]; spots[pick] = tmp; }
+                }
                 int brutes = 0;
                 for (int k = 0; k < spots.Count; k++)
                 {
@@ -650,6 +686,43 @@ namespace NeonDrift
             }
             Wave = WaveCount;
             Clear();
+        }
+
+        /// <summary>
+        /// 炮台不能刷在房子、栏杆和场景物件上：炮台站定后不会动，压在这些东西上面一眼就穿帮。
+        /// 收集这些东西在画面上占的矩形（房子的图、栏杆、门、带占地的物件、变电箱水坑），炮台的图（约 1.2 × 1.9 单位）和它们都不能重叠。
+        /// </summary>
+        List<Rect> TurretBlockers()
+        {
+            var list = new List<Rect>();
+            var root = transform.parent != null ? transform.parent : transform;
+            foreach (var r in root.GetComponentsInChildren<Renderer>())
+            {
+                if (!r.enabled || !IsBlocker(r.transform, root)) continue;
+                var b = r.bounds;
+                list.Add(new Rect(b.min.x, b.min.y, b.size.x, b.size.y));
+            }
+            return list;
+        }
+
+        static bool IsBlocker(Transform t, Transform root)
+        {
+            for (var x = t; x != null && x != root; x = x.parent)
+            {
+                string n = x.name;
+                if (n.StartsWith("Fence") || n.StartsWith("House_") || n.StartsWith("Wing")) return true;
+                if (x.GetComponent<Occluder>() != null || x.GetComponent<IsoBlock>() != null) return true;
+                var ys = x.GetComponent<YSort>();
+                if (ys != null && ys.isStatic) return true;
+            }
+            return false;
+        }
+
+        static bool TurretClear(Vector2 feet, List<Rect> blockers)
+        {
+            var me = new Rect(feet.x - 0.65f, feet.y - 0.25f, 1.3f, 2.1f);
+            if (blockers != null) foreach (var b in blockers) if (me.Overlaps(b)) return false;
+            return Physics2D.OverlapCircle(feet + Vector2.up * 0.3f, 0.8f) == null;
         }
 
         public void OnEnemyKilled(Enemy e) { }

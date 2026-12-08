@@ -76,8 +76,12 @@ namespace NeonDrift
             if (room.Kind == RoomKind.Shop) GreyboxHUD.Message("Old Ghost's black market: walk up to an item and press E to buy", 3f);
             else if (room.Kind == RoomKind.Event) GreyboxHUD.Message($"Event: {room.EventName}", 2.5f);
             else if (room.Kind == RoomKind.Signal) { }                                     // 幽灵频道房：入侵台词由房间自己显示
+            else if (room.Kind == RoomKind.Boss) GreyboxHUD.Message("Pump Station No. 4", 2.5f);
             else if (room.Index > 1) GreyboxHUD.Message($"Room {room.Index}", 1.5f);
         }
+
+        /// <summary>第一章打完（Boss 战后和汉克说完话）。</summary>
+        public void CompleteRun() => RunComplete = true;
 
         public void OnPlayerDied()
         {
@@ -129,12 +133,6 @@ namespace NeonDrift
             }
             GreyboxHUD.Fade = 1f;
             p.ClimbMove = Vector2.zero;
-            if (l.target == RoomKind.Boss)
-            {
-                RunComplete = true;
-                GreyboxHUD.Message("The boss fight is not built yet. End of chapter demo. Press R to start over", 999f);
-                yield break;                                    // 停在黑屏上
-            }
             World.Next(l.target);
             PlaceInRoom();
             yield return new WaitForSeconds(0.15f);

@@ -188,6 +188,33 @@ namespace NeonDrift
         // ---------------------------------------------------------------- 画面（画法在 UiKit，和 HUD 一套）
         GUIStyle head;
         Texture2D logoNeon, logoDrift;
+
+        // ---------------------------------------------------------------- 开始页面封面
+        // StreamingAssets/Title/cover_00..15.png：960×540 的像素画，16 帧一圈（雨在下、三条瀑布在流、水面倒影在晃），12 帧/秒循环。
+        // 找不到图就退回原来的画法（压暗的街区 + 代码画的雨）。
+        static Texture2D[] cover;
+        static bool coverTried;
+        const float CoverFps = 12f;
+
+        static Texture2D[] Cover()
+        {
+            if (coverTried) return cover;
+            coverTried = true;
+            var list = new List<Texture2D>();
+            string dir = System.IO.Path.Combine(Application.streamingAssetsPath, "Title");
+            for (int i = 0; ; i++)
+            {
+                string png = System.IO.Path.Combine(dir, $"cover_{i:00}.png");
+                if (!System.IO.File.Exists(png)) break;
+                var t = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                if (!ImageConversion.LoadImage(t, System.IO.File.ReadAllBytes(png))) break;
+                t.filterMode = FilterMode.Point; t.wrapMode = TextureWrapMode.Clamp;
+                list.Add(t);
+            }
+            cover = list.Count > 0 ? list.ToArray() : null;
+            if (cover == null) Debug.LogWarning("[开始页面] 没找到 StreamingAssets/Title/cover_XX.png，用原来的背景");
+            return cover;
+        }
         static readonly Color Pink = UiKit.Pink, Amber = UiKit.Amber, Ink = UiKit.Ink, Dim = UiKit.Dim;
 
         void OnGUI()
@@ -318,16 +345,31 @@ namespace NeonDrift
         {
             float a = Mathf.Clamp01(titleT / 0.8f);
             float W = Screen.width, H = Screen.height;
+            float t = Time.unscaledTime;
+            var cv = Cover();
+            if (cv != null)
+            {
+                // 封面：整张放进屏幕（不裁），比例不一样时两边或上下留黑；像素点采样；雨和瀑布已经画在帧里
+                var tex = cv[Mathf.FloorToInt(t * CoverFps) % cv.Length];
+                Fill(new Rect(0, 0, W, H), new Color(0.01f, 0.015f, 0.02f, 1f));
+                GUI.color = Color.white;
+                GUI.DrawTexture(new Rect(0, 0, W, H), tex, ScaleMode.ScaleToFit);
+                // 标题字压在雾上：上半部分稍微压暗一点，下半部分保持原样
+                for (int i = 0; i < 60; i++)                       // 分很多条画，过渡平滑，看不出一条条的色带
+                    Fill(new Rect(0, H * 0.5f * i / 60f, W, H * 0.5f / 60f + 1), new Color(0.02f, 0.01f, 0.04f, 0.5f * (1f - i / 60f) * (1f - i / 60f)));
+                // 菜单那一块再压暗一点，字看得清
+                Fill(new Rect(W * 0.3f, H * 0.52f, W * 0.4f, H * 0.3f), new Color(0.02f, 0.01f, 0.04f, 0.35f));
+            }
+            else
             // 压暗后面冻住的街区：上面更黑，下面透一点霓虹
             for (int i = 0; i < 16; i++)
             {
                 float k = i / 15f;
                 Fill(new Rect(0, H * i / 16f, W, H / 16f + 1), new Color(0.03f, 0.015f, 0.05f, Mathf.Lerp(0.94f, 0.66f, k)));
             }
-            // 雨：斜着落的细线
-            float t = Time.unscaledTime;
+            // 雨：斜着落的细线（有封面时封面里已经有雨了）
             var rr = new System.Random(7);
-            for (int i = 0; i < 140; i++)
+            for (int i = 0; cv == null && i < 140; i++)
             {
                 float sx = (float)rr.NextDouble(), sp = 0.6f + (float)rr.NextDouble() * 0.6f, ph = (float)rr.NextDouble();
                 float yy = ((ph + t * sp * 0.9f) % 1f) * (H + 60 * s) - 30 * s;
@@ -336,7 +378,7 @@ namespace NeonDrift
                 Fill(new Rect(xx, yy, Mathf.Max(1f, 1 * s), len), new Color(0.75f, 0.68f, 0.82f, 0.10f + 0.08f * (float)rr.NextDouble()));
             }
             // 扫描线
-            for (float y = 0; y < H; y += 3 * s) Fill(new Rect(0, y, W, 1), new Color(0, 0, 0, 0.12f));
+            for (float y = 0; y < H; y += 3 * s) Fill(new Rect(0, y, W, 1), new Color(0, 0, 0, cv != null ? 0.06f : 0.12f));
 
             // 标题：NEON（洋红）DRIFT（琥珀），5×7 像素字，像霓虹灯管；NEON 偶尔闪一下
             if (logoNeon == null) { logoNeon = Logo("NEON"); logoDrift = Logo("DRIFT"); }

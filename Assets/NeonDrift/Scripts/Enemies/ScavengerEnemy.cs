@@ -2,7 +2,10 @@ using UnityEngine;
 
 namespace NeonDrift
 {
-    /// <summary>拾荒刀手：冲向玩家，近身后停顿预警，再向前扑砍。</summary>
+    /// <summary>
+    /// 拾荒刀手：冲向玩家，近身后停顿预警，再向前扑砍。
+    /// 外观：StreamingAssets/Enemies/scavenger/（idle、walk、windup 拉刀 = 预警、attack 扑砍、hurt、death）。
+    /// </summary>
     public class ScavengerEnemy : Enemy
     {
         public float speed = 3.4f;
@@ -22,20 +25,33 @@ namespace NeonDrift
         protected override float MaxHp => 3f;
         protected override void OnAllegianceChanged() { state = State.Chase; Telegraph(false); }
         protected override Color BodyColor => Sprites.Hex("4a5a3a");
+        protected override string ArtId => "scavenger";
+        protected override float ArtScale => 1f;
+        float attackAnimT;
+
+        protected override void AnimateArt()
+        {
+            if (attackAnimT > 0f) attackAnimT -= Time.deltaTime;
+            if (state == State.Windup) { art.Face(faceDir); art.Play("windup", 4f / windup, false); return; }
+            if (attackAnimT > 0f) { art.Face(lungeDir); art.Play("attack", 12f, false); return; }   // 扑出去 + 收刀，一共 0.5 秒
+            base.AnimateArt();
+        }
 
         protected override void Think(Vector2 target, Health targetHp)
         {
             Vector2 to = target - Pos;
+            if (state != State.Lunge) faceDir = to;
             switch (state)
             {
                 case State.Chase:
                     rb.linearVelocity = to.normalized * speed;
-                    if (to.magnitude < attackRange) { state = State.Windup; t = windup; Telegraph(true); }
+                    if (to.magnitude < attackRange) { state = State.Windup; t = windup; Telegraph(true); art?.Play("windup", 4f / windup, false, true); }
                     break;
                 case State.Windup:
                     rb.linearVelocity = Vector2.zero;
                     t -= Time.fixedDeltaTime;
-                    if (t <= 0f) { state = State.Lunge; t = lungeTime; lungeDir = to.normalized; hitThisLunge = false; Telegraph(false); Sfx.Play("enemy_lunge", 0.9f, Pos); }
+                    if (t <= 0f) { state = State.Lunge; t = lungeTime; lungeDir = to.normalized; hitThisLunge = false; Telegraph(false); Sfx.Play("enemy_lunge", 0.9f, Pos); attackAnimT = 0.5f; art?.Play("attack", 12f, false, true);
+                        EnemyFx.Slash(Center, Mathf.Atan2(lungeDir.y, lungeDir.x) * Mathf.Rad2Deg, 1.3f, 140f, "heavy", Random.value < 0.5f, transform, Allied); }
                     break;
                 case State.Lunge:
                     rb.linearVelocity = lungeDir * lungeSpeed;

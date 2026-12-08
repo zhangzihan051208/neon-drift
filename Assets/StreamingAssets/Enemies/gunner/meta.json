@@ -1,0 +1,192 @@
+{
+ "idle": {
+  "s": {
+   "frames": 4,
+   "pivotX": 0.4992
+  },
+  "se": {
+   "frames": 4,
+   "pivotX": 0.487
+  },
+  "e": {
+   "frames": 4,
+   "pivotX": 0.5046
+  },
+  "ne": {
+   "frames": 4,
+   "pivotX": 0.5391
+  },
+  "n": {
+   "frames": 4,
+   "pivotX": 0.4977
+  },
+  "nw": {
+   "frames": 4,
+   "pivotX": 0.4398
+  },
+  "w": {
+   "frames": 4,
+   "pivotX": 0.4909
+  },
+  "sw": {
+   "frames": 4,
+   "pivotX": 0.5085
+  }
+ },
+ "walk": {
+  "se": {
+   "frames": 6,
+   "pivotX": 0.4847
+  },
+  "e": {
+   "frames": 6,
+   "pivotX": 0.4952
+  },
+  "ne": {
+   "frames": 6,
+   "pivotX": 0.5278
+  },
+  "n": {
+   "frames": 6,
+   "pivotX": 0.5101
+  },
+  "nw": {
+   "frames": 6,
+   "pivotX": 0.4599
+  },
+  "w": {
+   "frames": 6,
+   "pivotX": 0.5003
+  },
+  "sw": {
+   "frames": 6,
+   "pivotX": 0.5239
+  }
+ },
+ "aim": {
+  "s": {
+   "frames": 4,
+   "pivotX": 0.4993
+  },
+  "se": {
+   "frames": 4,
+   "pivotX": 0.4539
+  },
+  "e": {
+   "frames": 4,
+   "pivotX": 0.4874
+  },
+  "ne": {
+   "frames": 4,
+   "pivotX": 0.5219
+  },
+  "n": {
+   "frames": 4,
+   "pivotX": 0.4977
+  },
+  "nw": {
+   "frames": 4,
+   "pivotX": 0.4737
+  },
+  "w": {
+   "frames": 4,
+   "pivotX": 0.5081
+  },
+  "sw": {
+   "frames": 4,
+   "pivotX": 0.5416
+  }
+ },
+ "shoot": {
+  "s": {
+   "frames": 6,
+   "pivotX": 0.4993
+  },
+  "se": {
+   "frames": 6,
+   "pivotX": 0.4539
+  },
+  "e": {
+   "frames": 6,
+   "pivotX": 0.489
+  },
+  "ne": {
+   "frames": 6,
+   "pivotX": 0.5219
+  },
+  "nw": {
+   "frames": 6,
+   "pivotX": 0.4737
+  },
+  "w": {
+   "frames": 6,
+   "pivotX": 0.5066
+  },
+  "sw": {
+   "frames": 6,
+   "pivotX": 0.5416
+  }
+ },
+ "hurt": {
+  "s": {
+   "frames": 4,
+   "pivotX": 0.4993
+  },
+  "se": {
+   "frames": 4,
+   "pivotX": 0.4539
+  },
+  "e": {
+   "frames": 4,
+   "pivotX": 0.4925
+  },
+  "ne": {
+   "frames": 4,
+   "pivotX": 0.5214
+  },
+  "nw": {
+   "frames": 4,
+   "pivotX": 0.4742
+  },
+  "w": {
+   "frames": 4,
+   "pivotX": 0.503
+  },
+  "sw": {
+   "frames": 4,
+   "pivotX": 0.5416
+  }
+ },
+ "death": {
+  "se": {
+   "frames": 8,
+   "pivotX": 0.4539
+  },
+  "e": {
+   "frames": 8,
+   "pivotX": 0.4934
+  },
+  "ne": {
+   "frames": 8,
+   "pivotX": 0.5209
+  },
+  "n": {
+   "frames": 8,
+   "pivotX": 0.4981
+  },
+  "nw": {
+   "frames": 8,
+   "pivotX": 0.4738
+  },
+  "w": {
+   "frames": 8,
+   "pivotX": 0.5084
+  },
+  "sw": {
+   "frames": 8,
+   "pivotX": 0.5401
+  }
+ },
+ "_cell": 224,
+ "_feetFromTop": 187
+}

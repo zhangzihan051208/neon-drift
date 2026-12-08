@@ -78,7 +78,7 @@ namespace NeonDrift
                     var fp = meta.pivotY > 0.5f ? Vector2.zero : cat0 == "unique" ? Footprint(tex, meta.pivotX, 1f) * 1.1f : Footprint(tex, meta.pivotX);
                     // 人物放大以后，场景里的东西跟着放大：车、电话亭、路灯 1.5 倍，掩体和杂物 1.2 倍；大门和桩子本来就是按新尺寸做的
                     string cat = Path.GetFileName(dir);
-                    float sc = cat == "gates" || cat == "platform" ? 1f : cat == "unique" || nm == "lamp" ? 1.5f : 1.2f;
+                    float sc = cat == "bossarena" ? (nm == "station" ? 0.85f : 1.2f) : cat == "gates" || cat == "platform" ? 1f : cat == "unique" || nm == "lamp" ? 1.5f : 1.2f;
                     fp *= sc;
                     list.Add(new Entry { name = nm, sprite = sp, foot = meta.foot, light = meta.light ?? "", unique = meta.unique ?? "", footX = fp.x, footY = fp.y, fire = new Vector2(meta.fireX, meta.fireY < 0f ? -1f : meta.fireY * sc) / Sprites.PPU * new Vector2(sc, 1f),
                                          scale = sc, wind = meta.wind, tex = tex, pivot = new Vector2(meta.pivotX, meta.pivotY),

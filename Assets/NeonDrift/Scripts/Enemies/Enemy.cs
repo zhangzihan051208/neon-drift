@@ -61,6 +61,28 @@ namespace NeonDrift
         /// <summary>金属外壳（锅炉工）：挨打时是「铛」的一声和橙色火花，告诉玩家这家伙很硬。</summary>
         protected virtual bool Metal => false;
         float halfW;                 // 身体半宽（世界单位），受击火花和残骸大小用
+        /// <summary>灰盒敌人头上的红眼睛；换成像素美术的敌人不要。</summary>
+        protected virtual bool HasEyes => ArtId == null;
+
+        // ---------------------------------------------------------------- 像素动画（PixelLab 出图，见 EnemySprite）
+        /// <summary>StreamingAssets/Enemies/ 下的文件夹名；null = 还是灰盒方块。</summary>
+        protected virtual string ArtId => null;
+        /// <summary>和零比的大小（零 151 像素高 = 2.6 单位）。</summary>
+        protected virtual float ArtScale => 1f;
+        protected EnemySprite art;
+        /// <summary>图朝哪边（子类在 Think 里设：走路方向或目标方向）。</summary>
+        protected Vector2 faceDir = Vector2.down;
+        /// <summary>挨打后播受击动作的剩余时间。</summary>
+        protected float hurtT;
+
+        /// <summary>每帧选动作：默认 受击 → 走路 / 站立；有攻击动作的子类重写。</summary>
+        protected virtual void AnimateArt()
+        {
+            if (hurtT > 0f) { art.Play("hurt", 16f, false); return; }
+            Vector2 v = rb.linearVelocity;
+            if (v.sqrMagnitude > 0.2f) { art.Face(v); art.Play("walk", 8f, true); }
+            else { art.Face(faceDir); art.Play("idle", 5f, true); }
+        }
         /// <summary>近战敌人（拾荒刀手、穿刺手、锅炉工）；远程的枪手和炮台会躲在近战后面。</summary>
         public virtual bool IsMelee => true;
 
@@ -84,8 +106,11 @@ namespace NeonDrift
 
             baseColor = BodyColor;
             body = Sprites.Make(transform, "Body", Sprites.Box(bw, bh, feet: true), baseColor, 0, Vector2.zero);
-            var eyes = Sprites.Make(transform, "Eyes", Sprites.Box(22, 5), Sprites.Hex("ff3b3b"), 1, new Vector2(0f, h - 0.5f));
-            eyes.sharedMaterial = Glow.Mat();                     // 红眼睛在暗处发光，远远就能看见敌人
+            if (HasEyes)
+            {
+                var eyes = Sprites.Make(transform, "Eyes", Sprites.Box(22, 5), Sprites.Hex("ff3b3b"), 1, new Vector2(0f, h - 0.5f));
+                eyes.sharedMaterial = Glow.Mat();                 // 红眼睛在暗处发光，远远就能看见敌人
+            }
             gameObject.AddComponent<YSort>();
             GroundShadow.Attach(transform, bw / (float)Sprites.PPU * 1.6f);
 
@@ -107,17 +132,34 @@ namespace NeonDrift
                 HitFeel.EnemyHit(punch, amt, hp.max, dir, transform.position, Center, halfW, baseColor, Metal);   // 打击手感见 HitFeel
             };
             hp.Died += Die;
+            if (ArtId != null)
+            {
+                art = EnemySprite.Attach(transform, ArtId, ArtScale);
+                if (art != null)
+                {
+                    body.enabled = false;                             // 灰盒方块不要了（还留着：预警、闪白的旧代码会碰它）
+                    hp.Damaged += (amt, dir) => { art.Flash(Color.white, 0.1f, 0.2f); if (!hp.IsDead) hurtT = 0.25f; };     // 挨打：很淡地闪一下白
+                }
+            }
             OnBuilt();
         }
 
         protected virtual void OnBuilt() { }
+        /// <summary>死的那一刻（对象马上会被销毁）：有死亡动作的敌人在这里留下尸体。</summary>
+        protected virtual void OnDeath()
+        {
+            if (art != null) EnemySprite.Corpse(transform.parent, transform.position, ArtId, ArtScale, faceDir);
+        }
+        /// <summary>灰盒敌人死时炸成碎片；有死亡动作的敌人不炸，只留尸体。</summary>
+        protected virtual bool BurstOnDeath => art == null;
 
         void OnEnable() => All.Add(this);
         void OnDisable() => All.Remove(this);
 
         void Die()
         {
-            HitFeel.EnemyDied(transform.position, Center, halfW, baseColor, IsFinalKill());   // 爆开、残骸、音效、停顿；清场最后一击慢动作
+            HitFeel.EnemyDied(transform.position, Center, halfW, baseColor, IsFinalKill(), BurstOnDeath);   // 爆开、残骸、音效、停顿；清场最后一击慢动作
+            OnDeath();
             Protocols.OnEnemyDied(this);
             if (!Allied) Loot.KillDrop(transform.parent, Center, CreditDrop, EnergyChance, AmmoChance);
             Player?.Hacker?.OnKill();
@@ -144,6 +186,12 @@ namespace NeonDrift
 
         void Update()
         {
+            if (art != null)
+            {
+                if (hurtT > 0f) hurtT -= Time.deltaTime;
+                art.sr.color = Allied ? new Color(1f, 0.93f, 0.78f) : Color.white;     // 倒戈时带一点金
+                AnimateArt();
+            }
             // 光圈慢慢呼吸
             float a = (Allied ? AllyRing.a : HostileRing.a) * (0.75f + 0.25f * Mathf.Sin(Time.time * 3f + phase));
             var c = Allied ? AllyRing : HostileRing; c.a = a; ring.color = c;
@@ -164,6 +212,12 @@ namespace NeonDrift
 
         protected virtual void FixedUpdate()
         {
+            Act();
+            KeepInside();
+        }
+
+        void Act()
+        {
             if (stun > 0f)
             {
                 stun -= Time.fixedDeltaTime;
@@ -183,13 +237,47 @@ namespace NeonDrift
             Think(p.transform.position, p.Hp);
         }
 
+        /// <summary>离后墙（房子）至少几格、离前沿护栏至少几格。</summary>
+        public const float BackMargin = 1.5f, FrontMargin = 2.0f;
+        /// <summary>这个敌人实际用的边距（Boss 身体大，要离得更远）。</summary>
+        protected virtual float MarginBack => BackMargin;
+        protected virtual float MarginFront => FrontMargin;
+
+        /// <summary>
+        /// 不贴着房子和护栏走：碰撞只挡住脚，人比脚高得多，贴墙站时身体画在房子上、贴护栏站时像站在栏杆上。
+        /// 所以在可走区域里再往里收一圈：进了这一圈就不让继续往外走（只能沿边滑），并且慢慢推回来；被打飞进去也会自己走回来。
+        /// 按格子坐标算（房间是 x0..x1、y0..y1 的菱形，x0 / y0 两条是后墙，x1 / y1 两条是前沿护栏）。
+        /// </summary>
+        void KeepInside()
+        {
+            if (rb.constraints == RigidbodyConstraints2D.FreezeAll) return;   // 炮台不动
+            var room = GameRoot.I != null ? GameRoot.I.Room : null;
+            if (room == null || transform.parent != room.transform) return;
+            Vector2 t = Iso.Tile(transform.position);
+            float x0 = room.bx + MarginBack, y0 = room.by + MarginBack, x1 = room.bx + room.gx - MarginFront, y1 = room.by + room.gy - MarginFront;
+            if (t.x >= x0 && t.x <= x1 && t.y >= y0 && t.y <= y1) return;
+            Vector2 tv = Iso.Tile(rb.linearVelocity);                           // Iso.W / Iso.Tile 都是线性的，速度也能直接换算
+            const float Push = 5f;                                              // 每深入 1 格，往回推 5 格/秒
+            if (t.x < x0) { if (tv.x < 0f) tv.x = 0f; tv.x += (x0 - t.x) * Push; }
+            if (t.x > x1) { if (tv.x > 0f) tv.x = 0f; tv.x -= (t.x - x1) * Push; }
+            if (t.y < y0) { if (tv.y < 0f) tv.y = 0f; tv.y += (y0 - t.y) * Push; }
+            if (t.y > y1) { if (tv.y > 0f) tv.y = 0f; tv.y -= (t.y - y1) * Push; }
+            rb.linearVelocity = Iso.W(tv.x, tv.y);
+        }
+
         /// <summary>每个物理帧的行为：target 是要打的对象（玩家，或倒戈后的敌人）。子弹用 MyTeam。</summary>
         protected abstract void Think(Vector2 target, Health targetHp);
         protected virtual void OnAllegianceChanged() { }
 
         /// <summary>出招前的预警色（教玩家读招）。</summary>
-        protected void Telegraph(bool on)
+        protected virtual void Telegraph(bool on)
         {
+            if (art != null)
+            {
+                art.Warn(on ? 0.38f : 0f);                            // 预警：整个人混黄
+                if (on) Sfx.Play("enemy_telegraph", 0.8f, Center, 0.06f, 0.08f);
+                return;
+            }
             hp.SetBase(body, on ? Sprites.Hex("ffd23f") : baseColor);
             if (on) Sfx.Play("enemy_telegraph", 0.8f, Center, 0.06f, 0.08f);
         }
