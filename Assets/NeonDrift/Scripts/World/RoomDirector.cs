@@ -594,7 +594,7 @@ namespace NeonDrift
             return tpos.x > bx + inset && tpos.x < bx + gx - inset && tpos.y > by + inset && tpos.y < by + gy - inset;
         }
 
-        public Vector2 SpawnPoint => Indoors ? Center + new Vector2(Kind == RoomKind.Shop ? -1.1f : 0f, -3.6f) :
+        public Vector2 SpawnPoint => Indoors ? Center + new Vector2(Kind == RoomKind.Shop ? -1.1f : IsLast ? 0f : -1.2f, -3.6f) :
             Kind == RoomKind.Boss ? Iso.W(bx + gx * 0.5f, by + gy - 3.5f) : Iso.W(bx + 2.5f, by + gy - 2.5f);
         public Vector2 Center => Iso.W(bx + gx / 2f, by + gy / 2f);
 
@@ -783,17 +783,22 @@ namespace NeonDrift
             int debut = AiDebut.DueHere();                                  // 第一次来这个区域：这次入侵是这里的 AI 登场
             var list = Protocols.Offer(new System.Random(), player, out int ai, debut);
             if (list.Count == 0) return;
-            Pickup.SpawnChoice(transform, Center + offset, list, group, ai);         // 一颗光球，走上去打开选择页面
+            bool channel = Kind == RoomKind.Signal;
+            if (channel) offset.y = -1.35f;
+            var pick = Pickup.SpawnChoice(transform, Center + offset, list, group, ai);
+            bool projected = channel && SignalProjector.Connect(this, pick);
+            if (projected && group == 1 && GetComponentsInChildren<Pickup>().Length > 1) return;
             PixelFx.Play(PixelFx.Glitch(14), Center + offset + Vector2.up * 0.35f, 0f, Protocols.AiColor[ai], 14f);
             CameraRig.Shake(0.12f);
             string sting = "ai_" + Protocols.AiId[ai];                     // 每个 AI 自己的出场乐句（Tools/gen_ai_sting.py），音乐这几秒让开
             if (Sfx.Has(sting)) { Sfx.Play(sting, 1f, null, 0f, 0.5f); Music.Hold(0.65f, 4.2f); }
             else Sfx.Play("protocol_appear");
             Effects.Flash(Center + offset, Protocols.AiColor[ai], 6f, 1.5f, 0.25f);
-            ChannelAvatar.Show(transform, Protocols.AiId[ai], Center + offset + new Vector2(0f, 1.5f), group, Protocols.AiColor[ai]);   // AI 的全息像浮在协议后面
+            if (!projected) ChannelAvatar.Show(transform, Protocols.AiId[ai], Center + offset + new Vector2(0f, 1.5f), group, Protocols.AiColor[ai]);
             var face = ChannelAvatar.Face(Protocols.AiId[ai]);
             if (debut >= 0 && DialogueScene.PlayDebut(Protocols.AiId[ai], () => GreyboxHUD.Message("Walk into the orb to choose an AI protocol", 3f)))
                 AiDebut.MarkMet(Protocols.AiId[ai]);                         // 登场剧情：对话页面，AI 借机介绍这片地图
+            else if (projected) return;
             else if (face != null) GreyboxHUD.Speaker(face, Protocols.AiColor[ai], Protocols.AiName[ai], Protocols.AiLine[ai], "Choose an AI protocol", 5.5f);
             else GreyboxHUD.Message($"GHOST CHANNEL BREACH — {Protocols.AiLine[ai]}\nChoose an AI protocol", 4f);
         }
@@ -849,45 +854,10 @@ namespace NeonDrift
         }
 
         // ---------------------------------------------------------------- 黑市
-        static Sprite largeTray, smallTray;
-
-        static Sprite DisplayTray(int width)
-        {
-            const int height = 22;
-            var tex = new Texture2D(width, height, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
-            Color32[] palette = { Sprites.Hex("0c0b0e"), Sprites.Hex("201b19"), Sprites.Hex("42352e"),
-                Sprites.Hex("785237"), Sprites.Hex("b78551"), Sprites.Hex("2d2726") };
-            var rng = new System.Random(width);
-            for (int y = 0; y < height; y++)
-            for (int x = 0; x < width; x++)
-            {
-                int inset = Mathf.Abs(y - 12) / 3;
-                int u = Mathf.Min(x, width - x - 1) - inset;
-                int band = Mathf.Min(y - 5, height - 1 - y);
-                int c = y < 5 ? (y == 0 ? 0 : u < 4 ? 2 : 1) :
-                    band == 0 || u == 0 ? 0 : band == 1 || u == 1 ? 3 :
-                    band == 2 || u == 2 ? 2 : x % 4 == 0 ? 0 : 1;
-                if (y == 5 && u > 1) c = 3;
-                if ((y == 2 || y == 19) && u == 2) c = 4;
-                if (rng.Next(12) == 0) c = c == 3 ? 2 : 5;
-                tex.SetPixel(x, y, u < 0 ? Color.clear : (Color)palette[c]);
-            }
-            tex.Apply(false, true);
-            return Sprite.Create(tex, new Rect(0,0,width,height), Vector2.one * .5f, Sprites.PPU, 0, SpriteMeshType.FullRect);
-        }
-
-        /// <summary>老鬼的黑市，货盘留在地面，补货只替换盘上的商品。</summary>
         void SetupShop()
         {
             var t = transform;
-            if (largeTray == null) largeTray = DisplayTray(54);
-            if (smallTray == null) smallTray = DisplayTray(32);
-            for (int i = -2; i <= 2; i++)
-            {
-                Sprites.Make(t, "Display", Mathf.Abs(i) == 2 ? smallTray : largeTray, Color.white, -29990,
-                    Center + new Vector2(i * 2.45f, .55f));
-                Sprites.Make(t, "Supply", smallTray, Color.white, -29990, Center + new Vector2(i * 2.2f, -1.45f));
-            }
+            MarketDisplay.Spread(t, Center);
             var rng = new System.Random();
             var shelf = new List<WeaponPickup>();
             void Stock()
@@ -899,32 +869,29 @@ namespace NeonDrift
                 {
                     var w = Weapons.Roll(rng, Weapons.ShopOdds, taken.ToArray());
                     taken.Add(w);
-                    shelf.Add(WeaponPickup.Spawn(t, Center + new Vector2((i - 1) * 2.45f, .55f), w, w.price));
+                    shelf.Add(WeaponPickup.Spawn(t, Center + new Vector2((i - 1) * 2.25f, .43f), w, w.price));
                 }
             }
             Stock();
             var items = new[] { Item.RedLine, Item.Gel, Item.Cell, Item.Overload, Item.Ammo };
             for (int i = 0; i < items.Length; i++)
-                ItemPickup.Spawn(t, Center + new Vector2((i - 2f) * 2.2f, -1.45f), items[i], Items.Price(items[i]));
+                ItemPickup.Spawn(t, Center + new Vector2((i - 2f) * 2.25f, -1.27f), items[i], Items.Price(items[i]));
             // 两件义体（数值增益），₡90 一件
             var chips = Buffs.Roll(rng, 2, player, true, BuffGroup.Attack, BuffGroup.Defense, BuffGroup.Weapon, BuffGroup.Resource);
             for (int i = 0; i < chips.Count; i++)
             {
                 var b = chips[i];
-                Vector2 at = Center + new Vector2(i == 0 ? -4.9f : 4.9f, .55f);
-                var chip = Loot.Holder(t, "义体", at);
-                Loot.Px(chip.transform, 10, 10, Sprites.Hex("1e1c22"), new Vector2(0, 5));
-                Loot.Px(chip.transform, 6, 6, Buffs.GroupColor[(int)b.group], new Vector2(0, 5), 1);
-                ActionPoint.Spawn(t, at, $"{b.name}  ₡90", $"E  Install implant {b.name} (₡90)\n{b.desc}", p =>
+                Vector2 at = Center + new Vector2(i == 0 ? -4.5f : 4.5f, .43f);
+                var point = ActionPoint.Spawn(t, at, $"{b.name}  ₡90", $"E  Install implant {b.name} (₡90)\n{b.desc}", p =>
                 {
                     if (p.credits < 90) { GreyboxHUD.Message($"Not enough credits (need ₡{90 - p.credits} more)", 1.5f); return false; }
                     p.credits -= 90;
                     p.ApplyBuff(b);
                     Effects.Sparks(at, Buffs.GroupColor[(int)b.group], 8, 2.5f);
                     GreyboxHUD.Message($"Implant installed: {b.name}  {b.desc}", 2f);
-                    Destroy(chip);
                     return true;
                 });
+                MarketDisplay.Implant(point, b);
             }
             ActionPoint.Spawn(t, Center + new Vector2(-7.1f, .7f), "Old Ghost's Market", "E  Restock the weapon rack (₡25, once)", p =>
             {

@@ -75,32 +75,6 @@ namespace NeonDrift
             return sr;
         }
 
-        /// <summary>道具的像素小图标：针剂红色、电芯黄绿色。</summary>
-        public static void ItemIcon(Transform t, Item i)
-        {
-            if (i == Item.Ammo)
-            {
-                Px(t, 10, 7, Sprites.Hex("4a4a30"), new Vector2(0, 3.5f));
-                Px(t, 8, 2, AmmoCol, new Vector2(0, 8), 1);
-                for (int k = -3; k <= 3; k += 2) Px(t, 1, 3, AmmoCol, new Vector2(k, 10), 1);
-                return;
-            }
-            if (Items.IsHeal(i))
-            {
-                int h = i == Item.Gel ? 10 : 8;
-                Px(t, 5, h, HealCol, new Vector2(0, h / 2f));
-                Px(t, 5, 2, Sprites.Hex("f2e6d8"), new Vector2(0, h + 1), 1);
-                if (i == Item.Gel) Px(t, 3, 2, Sprites.Hex("ffd0d0"), new Vector2(0, 5), 1);
-            }
-            else
-            {
-                int h = i == Item.Overload ? 11 : 8;
-                Px(t, i == Item.Overload ? 7 : 5, h, EnergyCol, new Vector2(0, h / 2f));
-                Px(t, 3, 2, Sprites.Hex("6a6a5a"), new Vector2(0, h + 1), 1);
-                Px(t, 1, h - 3, Sprites.Hex("40581a"), new Vector2(0, h / 2f), 1);
-            }
-        }
-
         /// <summary>地上武器的像素小图标：一根带颜色的枪身。</summary>
         public static void WeaponIcon(Transform t, WeaponDef w)
         {
@@ -213,9 +187,10 @@ namespace NeonDrift
         public static WeaponPickup Spawn(Transform parent, Vector2 pos, WeaponDef w, int price = 0)
         {
             var go = Loot.Holder(parent, "Weapon", pos);
-            Loot.WeaponIcon(go.transform, w);
             var wp = go.AddComponent<WeaponPickup>();
             wp.def = w; wp.price = price;
+            if (price > 0) MarketDisplay.Stock(wp);
+            else Loot.WeaponIcon(go.transform, w);
             return wp;
         }
 
@@ -271,9 +246,9 @@ namespace NeonDrift
         public static ItemPickup Spawn(Transform parent, Vector2 pos, Item i, int price = 0)
         {
             var go = Loot.Holder(parent, "Item", pos);
-            Loot.ItemIcon(go.transform, i);
             var ip = go.AddComponent<ItemPickup>();
             ip.item = i; ip.price = price;
+            MarketDisplay.Supply(ip);
             return ip;
         }
 

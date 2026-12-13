@@ -17,6 +17,8 @@ namespace NeonDrift
         int group, ai = -1;
         bool opened;
         public int Group => group;
+        public int AI => ai;
+        public bool Projected { get; set; }
         static readonly Color ClinicCol = new Color(1f, 0.70f, 0.28f);
         public string Label => choices != null ? (ai >= 0 ? Protocols.AiName[ai] : "Ripperdoc") + "\nChoose 1 of 3"
             : buff.ai >= 0 ? $"{buff.name}\n[{buff.slot}] {buff.desc}" : $"{buff.name}\n{buff.desc}";

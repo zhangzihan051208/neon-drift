@@ -254,9 +254,12 @@ namespace NeonDrift
         // ---------------------------------------------------------------- 世界里的字
         void WorldLabels(PlayerController p, Camera cam, float s)
         {
+            var room = GameRoot.I.World.Current;
+            if (room != null && room.TryGetComponent<SignalProjector>(out var projector)) projector.Dialogue(cam);
             // 地上的奖励
             foreach (var pk in Pickup.All)
             {
+                if (pk.Projected) continue;
                 Vector3 sp = cam.WorldToScreenPoint(pk.transform.position + Vector3.up * 1.1f);
                 var r = new Rect(sp.x - 75 * s, Screen.height - sp.y - 14 * s, 150 * s, 30 * s);
                 UiKit.Fill(r, new Color(0.03f, 0.02f, 0.04f, 0.6f));
@@ -269,6 +272,11 @@ namespace NeonDrift
             foreach (var it in Interactable.All)
             {
                 bool on = it == cur;
+                if (it.TryGetComponent<MarketDisplay>(out var tag))
+                {
+                    tag.DrawTag(cam,on);
+                    continue;
+                }
                 string lb = on ? it.Prompt : it.Label;
                 if (string.IsNullOrEmpty(lb)) continue;
                 Vector3 sp = cam.WorldToScreenPoint(it.LabelPoint);
@@ -283,6 +291,16 @@ namespace NeonDrift
                     UiKit.Text(new Rect(r.x + 6 * s, r.y + 1 * s, r.width - 12 * s, hgt), T(lb), st, Color.white);
                 }
                 else UiKit.Text(r, T(lb), st, tc);
+            }
+
+            if (cur != null && cur.TryGetComponent<MarketDisplay>(out _))
+            {
+                string text = T(cur.Prompt);
+                var style = UiKit.St(10,TextAnchor.MiddleCenter,false,true);
+                float height = style.CalcHeight(new GUIContent(text),308*s)+12*s;
+                var detail = new Rect(Screen.width*.5f-160*s,74*s,320*s,height);
+                UiKit.Panel(detail,UiKit.Amber,UiKit.PanelBg,false);
+                UiKit.Text(new Rect(detail.x+6*s,detail.y,308*s,height),text,style,Color.white);
             }
 
             // 骇入目标：四个角的选框，蓄力时往里收；RAM 不够时变灰
