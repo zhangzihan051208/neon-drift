@@ -7,10 +7,7 @@ using UnityEngine.InputSystem;
 namespace NeonDrift
 {
     /// <summary>
-    /// 三选一的选择页面（参考《哈迪斯》的恩赐界面，画风参考《女神异闻录 5》）：
-    ///   左边  这个 AI 的 Live2D 式分层立绘（LivePortrait：呼吸、歪头、头发飘、眨眼、视差），没有就用静态海报（StreamingAssets/Channel/poster_&lt;id&gt;.png，Tools/poster_gen.py 生成）；义体三选一用诊所的海报
-    ///   背后  一条斜着切过屏幕的 AI 色带，压暗的画面
-    ///   右边  标题、AI 的一句台词，三张斜着的选项卡：动作槽 / 分类、名字、效果、已有几级；选中的那张翻成白底黑字、往外顶出来，后面垫一块 AI 色
+    /// 协议写在角色场景内的三块显示屏上。义体诊所保留分层立绘和卡片布局。
     /// 打开时游戏暂停；必须选一个才能关。键盘 ↑↓/WS + E/Enter/空格，1–3 直接选；手柄十字键/摇杆 + A；鼠标悬停 + 点击。
     /// </summary>
     public class ChoiceMenu : MonoBehaviour
@@ -43,7 +40,7 @@ namespace NeonDrift
             tex = null;
             if (File.Exists(p))
             {
-                tex = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };   // 海报是 540×800 的插画，按比例缩放
+                tex = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
                 if (!tex.LoadImage(File.ReadAllBytes(p))) tex = null;
             }
             posters[id] = tex;
@@ -148,6 +145,15 @@ namespace NeonDrift
         float CardsX(float s) => Mathf.Min(424*s,Screen.width*.475f);
         Rect CardRect(int i,float s)
         {
+            if (HasScene)
+            {
+                var r=Display(i);
+                r.xMin-=20*SceneScale;
+                r.xMax+=20*SceneScale;
+                r.yMin-=12*SceneScale;
+                r.yMax+=12*SceneScale;
+                return r;
+            }
             float x=CardsX(s);
             float width=Mathf.Min(Screen.width-x-34*s,520*s);
             return new Rect(x+(sel==i?0:9*s),(154+i*98)*s,width,86*s);
@@ -157,6 +163,7 @@ namespace NeonDrift
         {
             if (!open || opts == null) return;
             GUI.depth=-200;
+            if (HasScene) { DrawScene(); return; }
             float s=UiKit.S, x=CardsX(s), h=Screen.height;
             var old=GUI.matrix;
             var back=new Color(.047f,.045f,.074f);
@@ -212,6 +219,133 @@ namespace NeonDrift
             if(style.CalcHeight(new GUIContent(desc),width)>33*s) style=UiKit.St(9,TextAnchor.UpperLeft,false,true);
             UiKit.Text(new Rect(left,r.y+49*s,width,34*s),desc,style,on?new Color(.16f,.14f,.2f):new Color(.8f,.78f,.84f),false);
         }
+        // 每张 1672×941 原画中灯管的内沿。文字和点击范围共用同一投影。
+        static readonly Rect[,] screens = {
+            {new Rect(798,254,782,119),new Rect(798,427,782,119),new Rect(798,601,782,119)},
+            {new Rect(826,271,737,110),new Rect(826,447,737,109),new Rect(826,620,737,110)},
+            {new Rect(811,282,760,116),new Rect(811,448,760,115),new Rect(811,615,760,115)}
+        };
+        bool HasScene => ai>=0 && ai<screens.GetLength(0) && poster!=null && poster.width>poster.height;
+        // 稍窄的窗口从角色外侧裁切，保留整组交互区。
+        float SceneScale => Mathf.Min(Screen.height/941f,Screen.width/1370f);
+        Rect CanvasRect
+        {
+            get
+            {
+                float k=SceneScale, dx=Screen.width-1672*k;
+                return new Rect(dx<0?dx*.91f:dx*.5f,(Screen.height-941*k)/2,1672*k,941*k);
+            }
+        }
+        Rect Display(int i)
+        {
+            var d=screens[ai,i];
+            var frame=CanvasRect;
+            return new Rect(frame.position+d.position*SceneScale,d.size*SceneScale);
+        }
+
+        static Texture2D shade, light, headerShade;
+        static Texture2D HeaderShade()
+        {
+            if(headerShade!=null) return headerShade;
+            headerShade=new Texture2D(128,64,TextureFormat.RGBA32,false)
+                { wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Bilinear };
+            for(int y=0;y<64;y++)
+            for(int x=0;x<128;x++)
+            {
+                float a=Mathf.SmoothStep(0,1,x/20f)*Mathf.SmoothStep(0,1,(127-x)/37f)
+                    *Mathf.SmoothStep(0,1,y/16f);
+                headerShade.SetPixel(x,y,new Color(.012f,.008f,.026f,.76f*a));
+            }
+            headerShade.Apply(false,true);
+            return headerShade;
+        }
+        static Texture2D Gradient(bool vertical)
+        {
+            Texture2D tex=vertical?shade:light;
+            if(tex!=null) return tex;
+            tex=new Texture2D(vertical?1:128,vertical?128:1,TextureFormat.RGBA32,false)
+                { wrapMode=TextureWrapMode.Clamp,filterMode=FilterMode.Bilinear };
+            for(int i=0;i<128;i++)
+            {
+                float u=i/127f;
+                float a=vertical?Mathf.SmoothStep(0,1,u):Mathf.Pow(1-u,1.8f);
+                tex.SetPixel(vertical?0:i,vertical?i:0,new Color(1,1,1,a));
+            }
+            tex.Apply(false,true);
+            if(vertical) shade=tex; else light=tex;
+            return tex;
+        }
+        static void Wash(Rect r,Color color,bool vertical=false,bool reverse=false)
+        {
+            var old=GUI.color;
+            GUI.color=color;
+            GUI.DrawTextureWithTexCoords(r,Gradient(vertical),reverse?new Rect(0,1,1,-1):new Rect(0,0,1,1));
+            GUI.color=old;
+        }
+        void DrawScene()
+        {
+            var frame=CanvasRect;
+            float k=SceneScale, f=k/UiKit.S;
+            var first=Display(0);
+            float x=first.x, w=first.width;
+            UiKit.Fill(new Rect(0,0,Screen.width,Screen.height),InkC);
+            GUI.DrawTexture(frame,poster,ScaleMode.StretchToFill,false);
+            var ink=new Color(.009f,.008f,.025f,.94f);
+            Wash(new Rect(frame.x,frame.y,frame.width,246*k),ink,true);
+            Wash(new Rect(frame.x,frame.yMax-188*k,frame.width,188*k),ink,true,true);
+            GUI.DrawTexture(new Rect(x-161*k,frame.y,1010*k,228*k),HeaderShade());
+            float y=frame.y+36*k;
+            UiKit.Fill(new Rect(x,y+5*k,6*k,22*k),col);
+            UiKit.Text(new Rect(x+20*k,y,w-20*k,32*k),kicker,UiKit.St(20*f,TextAnchor.MiddleLeft,true),Color.Lerp(col,Color.white,.4f));
+            UiKit.Text(new Rect(x,y+31*k,w,76*k),title,UiKit.St(54*f,TextAnchor.MiddleLeft,true),Color.white);
+            UiKit.Text(new Rect(x,y+111*k,w,64*k),quote,UiKit.St(22*f,TextAnchor.UpperLeft,false,true),Color.white);
+            for(int i=0;i<opts.Count;i++) DrawDisplay(i,k,f);
+            float bottom=frame.yMax-76*k;
+            UiKit.Text(new Rect(x,bottom,125*k,34*k),$"{sel+1:00}  /  {opts.Count:00}",UiKit.St(19*f,TextAnchor.MiddleLeft,true),Color.white);
+            for(int i=0;i<opts.Count;i++)
+                UiKit.Fill(new Rect(x+(123+i*35)*k,bottom+15*k,28*k,5*k),sel==i?col:new Color(1,1,1,.4f));
+            UiKit.Hints(x+w,bottom+4*k,UiKit.Pad ? new[] { ("D-Pad↑ D-Pad↓",Loc.T("Select")),("A",Loc.T("Confirm")) }
+                : new[] { ("W S",Loc.T("Select")),("E",Loc.T("Confirm")) },17*f);
+            if(t<.22f) UiKit.Fill(frame,new Color(0,0,0,1-Ease(t/.22f)));
+        }
+
+        void DrawDisplay(int i,float k,float f)
+        {
+            Rect r=Display(i);
+            var b=opts[i];
+            bool on=i==sel;
+            var accent=Color.Lerp(col,Color.white,.27f);
+            if(on)
+            {
+                float pulse=.55f+.06f*Mathf.Sin(t*4);
+                Wash(r,new Color(col.r,col.g,col.b,picking ? .93f : pulse));
+                float scan=Mathf.Repeat(t*.39f,1);
+                UiKit.Fill(new Rect(r.x+5*k,r.y+scan*(r.height-3*k),r.width-10*k,2*k),new Color(1,1,1,.105f));
+                UiKit.Fill(new Rect(r.x+6*k,r.y+14*k,6*k,r.height-28*k),Color.white);
+            }
+            else UiKit.Fill(r,new Color(.01f,.01f,.024f,.28f));
+            var fg=on?Color.white:new Color(.8f,.81f,.86f);
+            UiKit.Text(new Rect(r.x+10*k,r.y,94*k,r.height),(i+1).ToString("00"),UiKit.St(37*f,TextAnchor.MiddleCenter,true),on?Color.white:accent);
+            UiKit.Fill(new Rect(r.x+105*k,r.y+20*k,2*k,r.height-40*k),new Color(1,1,1,on ? .78f : .25f));
+            float x=r.x+128*k,w=r.xMax-x-22*k;
+            int n=GameRoot.I?.Player!=null?GameRoot.I.Player.N(b.id):0;
+            string status=n>0?$"Lv {n} → {n+1}":Loc.T("NEW");
+            string tag=Loc.T(b.ai>=0?b.slot:Buffs.GroupName[(int)b.group]);
+            var row=new Rect(x,r.y+7*k,w,43*k);
+            var label=UiKit.St(17*f,TextAnchor.MiddleRight,true);
+            string meta=tag+"    /    "+status;
+            UiKit.Text(row,meta,label,accent,false);
+            string name=Loc.T(Short(b.name));
+            float max=w-UiKit.Width(meta,label)-12*k;
+            var heading=UiKit.St(31*f,TextAnchor.MiddleLeft,true);
+            if(UiKit.Width(name,heading)>max) heading=UiKit.St(24*f,TextAnchor.MiddleLeft,true);
+            UiKit.Text(row,name,heading,fg,false);
+            var desc=Loc.T(b.desc);
+            var st=UiKit.St(21*f,TextAnchor.UpperLeft,false,true);
+            if(st.CalcHeight(new GUIContent(desc),w)>54*k) st=UiKit.St(17*f,TextAnchor.UpperLeft,false,true);
+            UiKit.Text(new Rect(x,r.y+52*k,w,r.height-54*k),desc,st,fg,false);
+        }
+
         static string Short(string name)
         {
             int c = name.IndexOf(": ", StringComparison.Ordinal);
