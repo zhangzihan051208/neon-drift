@@ -42,10 +42,14 @@ namespace NeonDrift
             if (Current != null) { Current.gameObject.SetActive(false); Destroy(Current.gameObject); }
             Projectile.ClearAll();
             Step++;
-            var size = kind == RoomKind.Boss ? BossSize : kind != RoomKind.Combat ? SmallSize : Step == 1 ? Sizes[0] : Sizes[rng.Next(Sizes.Length)];
+            bool indoors = kind == RoomKind.Shop || kind == RoomKind.Signal;
+            Atmosphere.SetOutdoors(!indoors);
+            Sfx.Loop("rain_loop", indoors ? .035f : .22f);
+            Backdrop.SetVisible(!indoors);
+            var size = indoors ? new Vector2Int(12, 12) : kind == RoomKind.Boss ? BossSize : kind != RoomKind.Combat ? SmallSize : Step == 1 ? Sizes[0] : Sizes[rng.Next(Sizes.Length)];
             bool last = Step >= Part1Rooms;
             RoomKind[] exits = kind == RoomKind.Boss ? new RoomKind[0] : last ? new[] { RoomKind.Boss }
-                             : Step == ForkAt ? new[] { RoomKind.Combat, RoomKind.Shop, RoomKind.Event, RoomKind.Signal }
+                             : !indoors && Step == ForkAt ? new[] { RoomKind.Combat, RoomKind.Shop, RoomKind.Event, RoomKind.Signal }
                              : new[] { RoomKind.Combat };
             Current = RoomDirector.Build(transform, Step, last, 0, 0, size.x, size.y, Side.None, 0, Side.None, 0, player, rng, kind, exits);
         }

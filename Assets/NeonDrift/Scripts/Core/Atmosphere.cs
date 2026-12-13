@@ -158,6 +158,12 @@ namespace NeonDrift
         }
 
         static ParticleSystem rainPs;
+        static GameObject splashes;
+        public static void SetOutdoors(bool visible)
+        {
+            if (rainPs != null) rainPs.gameObject.SetActive(visible);
+            if (splashes != null) splashes.SetActive(visible);
+        }
 
         /// <summary>来风时雨丝更斜。</summary>
         public static void SetRainWind(float gust)
@@ -209,6 +215,7 @@ namespace NeonDrift
         {
             float hh = cam.orthographicSize, hw = hh * 16f / 9f;
             var go = new GameObject("Splashes");
+            splashes = go;
             go.transform.SetParent(cam.transform, false);
             go.transform.localPosition = new Vector3(0f, 0f, 10f);
             var ps = go.AddComponent<ParticleSystem>();

@@ -57,7 +57,6 @@ namespace NeonDrift
             Player = PlayerController.Spawn(Vector2.zero);
             World = WorldBuilder.Build(Player);
             PlaceInRoom();
-            Sfx.Loop("rain_loop", 0.22f);                          // 雨声底噪，很轻
             ShowIntro();
         }
 
@@ -114,7 +113,7 @@ namespace NeonDrift
             p.Frozen = true;
             rb.linearVelocity = Vector2.zero;
             rb.simulated = false;
-            Sfx.Play("ladder");
+            if (!l.IsDoor) Sfx.Play("ladder");
             // 走到梯子脚下
             Vector2 start = p.transform.position;
             p.ClimbMove = (l.Foot - start).sqrMagnitude > 0.01f ? (l.Foot - start).normalized : Vector2.up;
@@ -124,10 +123,11 @@ namespace NeonDrift
                 yield return null;
             }
             // 往上爬，画面渐黑
-            p.ClimbMove = Vector2.up;
+            Vector2 travel = l.IsDoor ? new Vector2(1f, 0.5f) : Vector2.up * 2.4f;
+            p.ClimbMove = travel.normalized;
             for (float t = 0f; t < 0.6f; t += Time.deltaTime)
             {
-                p.transform.position = l.Foot + Vector2.up * (2.4f * t / 0.6f);
+                p.transform.position = l.Foot + travel * (t / 0.6f);
                 GreyboxHUD.Fade = t / 0.6f;
                 yield return null;
             }

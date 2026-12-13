@@ -76,8 +76,28 @@ namespace NeonDrift
             return rd;
         }
 
+        bool Indoors => Kind == RoomKind.Shop || Kind == RoomKind.Signal;
+
+        void BuildInterior()
+        {
+            bool shop = Kind == RoomKind.Shop;
+            var art = Props.Find("interiors", shop ? "shop" : "signal");
+            Sprites.Make(transform, "Interior", art.sprite, Color.white, -30000, Center);
+            // 透视压缩了后半段地面，碰撞沿画里的柜脚和前沿走。
+            float back = shop ? 3.05f : 3.45f;
+            var edge = gameObject.AddComponent<EdgeCollider2D>();
+            edge.points = new[] {
+                Center + new Vector2(-10.7f, -0.22f), Center + Vector2.up * back,
+                Center + new Vector2(10.7f, -0.22f), Center + Vector2.down * 5.1f,
+                Center + new Vector2(-10.7f, -0.22f)
+            };
+            Atmosphere.Lamp(transform, Center + (shop ? new Vector2(-5, 1) : Vector2.zero),
+                Sprites.Hex(shop ? "e19a54" : "bd528c"), 6f, .65f, flicker: !shop);
+        }
+
         void Generate(System.Random rng)
         {
+            if (Indoors) { BuildInterior(); return; }
             if (Kind == RoomKind.Boss) { GenerateBoss(rng); return; }        // 4 号泵站：单独的场地（RoomDirector.Boss.cs）
             int x0 = bx, y0 = by, x1 = bx + gx, y1 = by + gy;
             var t = transform;
@@ -104,6 +124,7 @@ namespace NeonDrift
             float ng0 = exitSide == Side.NE ? exitAt + dNW : -1f, nw0 = exitSide == Side.NW ? exitAt + dNE : -1f;
             Platform.Fence(t, new Vector2(x0 - dNW, y0 - dNE), new Vector2(x1, y0 - dNE), true, prng, ng0, ng0 + GateWidth);
             Platform.Fence(t, new Vector2(x0 - dNW, y0 - dNE), new Vector2(x0 - dNW, y1), true, prng, nw0, nw0 + GateWidth);
+            StreetWear.Build(t, bx, by, gx, gy, Index);
             // 地面贴花：水坑、井盖、格栅、烟头
             var decals = Props.Get("decals");
             for (int i = 0; decals.Count > 0 && i < 6 + rng.Next(4); i++)
@@ -191,7 +212,7 @@ namespace NeonDrift
             }
 
             // 路灯和火桶：街区里主要的光源
-            var lampCols = new[] { "ffc25a", "ff5a2e", "ffb070", "e0409a" };      // 路灯只用暖色和洋红，不用青色
+            var lampCols = new[] { "e8ac69", "cc844f", "e5a56b", "d59862" };
             for (int i = 0, tries = 0; i < 3 && tries < 100; tries++)
             {
                 int lx = x0 + 2 + rng.Next(gx - 4), ly = y0 + 2 + rng.Next(gy - 4);
@@ -202,6 +223,7 @@ namespace NeonDrift
                 bool barrel = i == 0;
                 FireLife barrelFire = null;
                 if (TooClose(barrel ? "firebarrel" : "lamp", new Vector2(lx, ly))) continue;
+                bool flipLamp = false;
                 Mark(barrel ? "firebarrel" : "lamp", new Vector2(lx, ly));
                 blocked.Add(new Rect(lx - 1, ly - 1, 2, 2));
                 var sprBarrel = Props.Find("props", "firebarrel");
@@ -215,7 +237,11 @@ namespace NeonDrift
                         foreach (var gsr in bgo.GetComponentsInChildren<SpriteRenderer>()) if (gsr.name == "Glow") barrelFire.glow = gsr;
                     }
                 }
-                else if (!barrel && sprLamp != null) Props.Place(t, sprLamp, new Vector2(lx + 0.2f, ly + 0.2f), rng.Next(2) == 0, true);
+                else if (!barrel && sprLamp != null)
+                {
+                    flipLamp = rng.Next(2) == 0;
+                    Props.Place(t, sprLamp, new Vector2(lx + 0.2f, ly + 0.2f), flipLamp, true);
+                }
                 else if (barrel)
                 {
                     Iso.Box(t, "FireBarrel", lx, ly, lx + 0.45f, ly + 0.45f, 0.45f, Sprites.Hex("5a3a26"));
@@ -231,7 +257,8 @@ namespace NeonDrift
                              Sprites.Hex("fff0c8"), Iso.Order(Iso.W(lx + 0.12f, ly + 0.12f).y) + 1, glow: true);
                 }
                 var lc = Sprites.Hex(barrel ? "ff7a2e" : lampCols[rng.Next(lampCols.Length)]);
-                var lampLight = Atmosphere.Lamp(t, Iso.W(lx + 0.2f, ly + 0.2f) + Vector2.up * (barrel ? 0.9f : 1.8f), lc, barrel ? 5f : 8f, barrel ? 1.3f : 1.1f, flicker: barrel);
+                var lightAt = Iso.W(lx + 0.2f, ly + 0.2f) + (barrel ? Vector2.up * .9f : new Vector2(flipLamp ? 2f : -2f, .9f));
+                var lampLight = Atmosphere.Lamp(t, lightAt, lc, barrel ? 5f : 6f, barrel ? 1.3f : 1.2f, flicker: barrel);
                 if (barrelFire != null) barrelFire.lamp = lampLight.GetComponent<Flicker>();        // 火烧完，光也跟着暗下去
                 i++;
             }
@@ -249,6 +276,7 @@ namespace NeonDrift
                 var je = junk[rng.Next(junk.Count)];
                 if (hit || TooClose(je.name, new Vector2(px, py))) continue;
                 Mark(je.name, new Vector2(px, py));
+                blocked.Add(r);
                 Props.Place(t, je, new Vector2(px, py), rng.Next(2) == 0, false);
                 i++;
             }
@@ -566,7 +594,8 @@ namespace NeonDrift
             return tpos.x > bx + inset && tpos.x < bx + gx - inset && tpos.y > by + inset && tpos.y < by + gy - inset;
         }
 
-        public Vector2 SpawnPoint => Kind == RoomKind.Boss ? Iso.W(bx + gx * 0.5f, by + gy - 3.5f) : Iso.W(bx + 2.5f, by + gy - 2.5f);
+        public Vector2 SpawnPoint => Indoors ? Center + new Vector2(Kind == RoomKind.Shop ? -1.1f : 0f, -3.6f) :
+            Kind == RoomKind.Boss ? Iso.W(bx + gx * 0.5f, by + gy - 3.5f) : Iso.W(bx + 2.5f, by + gy - 2.5f);
         public Vector2 Center => Iso.W(bx + gx / 2f, by + gy / 2f);
 
         void Update()
@@ -583,7 +612,7 @@ namespace NeonDrift
             {
                 Cleared = true;
                 if (Kind == RoomKind.Shop) SetupShop();
-                else if (Kind == RoomKind.Signal) Invasion(new Vector2(0f, -1.4f), 3);
+                else if (Kind == RoomKind.Signal) Invasion(IsLast ? Vector2.left * 2f : Vector2.zero, 3);
                 else SetupEvent();
                 GameRoot.I.EnterRoom(this);
                 if (IsLast) SpawnProtocols();
@@ -641,6 +670,7 @@ namespace NeonDrift
                 foreach (var s in spots)
                 {
                     var m = Effects.SpawnMarker(s, new Color(1f, 0.2f, 0.3f, 0.5f));
+                    m.transform.SetParent(transform, true);
                     m.transform.localScale = new Vector3(1f, 0.5f, 1f);
                     markers.Add(m);
                 }
@@ -744,7 +774,8 @@ namespace NeonDrift
         }
 
         /// <summary>第一部分结束：幽灵频道入侵，一个 AI 拿出它的三个协议。</summary>
-        void SpawnProtocols() => Invasion(new Vector2(0f, 1.2f), 1);
+        void SpawnProtocols() => Invasion(Kind == RoomKind.Signal ? Vector2.right * 2f :
+            new Vector2(0f, Kind == RoomKind.Shop ? 2.25f : 1.2f), 1);
 
         /// <summary>幽灵频道入侵：画面抖一下、冒故障块，AI 的全息像浮出来、在对话框里说一句话，放下一颗光球；走上去打开选择页面，三个协议选一个。</summary>
         void Invasion(Vector2 offset, int group)
@@ -796,6 +827,12 @@ namespace NeonDrift
                     RoomKind.Signal => "Ghost Channel",
                     _ => exits.Length > 1 ? "Combat" : "Next Room",
                 };
+                if (Indoors)
+                {
+                    var door = Kind == RoomKind.Shop ? new Vector2(7.5f, 1.3f) : new Vector2(6.5f, 1.75f);
+                    ladders.Add(Ladder.Door(transform, Center + door, k, title));
+                    continue;
+                }
                 ladders.Add(Ladder.Build(transform, ladderAt[i], by, k, title, fork: exits.Length > 1 && k == RoomKind.Combat,
                                          height: GapWallHeight(ladderAt[i] - LadderArt.LadderOffset), locked: true));
             }
@@ -807,15 +844,50 @@ namespace NeonDrift
             {
                 if (ladders[i] == null || !ladders[i].Locked) continue;
                 ladders[i].Unlock();
-                Effects.Sparks(Iso.W(ladderAt[i] + 0.6f, by + 0.5f), Sprites.Hex("ffb070"), 8, 2f);
+                if (!Indoors) Effects.Sparks(Iso.W(ladderAt[i] + 0.6f, by + 0.5f), Sprites.Hex("ffb070"), 8, 2f);
             }
         }
 
         // ---------------------------------------------------------------- 黑市
-        /// <summary>老鬼的黑市：3 把武器 + 4 种补给，可以花 15 信用点刷新一次武器货架。</summary>
+        static Sprite largeTray, smallTray;
+
+        static Sprite DisplayTray(int width)
+        {
+            const int height = 22;
+            var tex = new Texture2D(width, height, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point };
+            Color32[] palette = { Sprites.Hex("0c0b0e"), Sprites.Hex("201b19"), Sprites.Hex("42352e"),
+                Sprites.Hex("785237"), Sprites.Hex("b78551"), Sprites.Hex("2d2726") };
+            var rng = new System.Random(width);
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                int inset = Mathf.Abs(y - 12) / 3;
+                int u = Mathf.Min(x, width - x - 1) - inset;
+                int band = Mathf.Min(y - 5, height - 1 - y);
+                int c = y < 5 ? (y == 0 ? 0 : u < 4 ? 2 : 1) :
+                    band == 0 || u == 0 ? 0 : band == 1 || u == 1 ? 3 :
+                    band == 2 || u == 2 ? 2 : x % 4 == 0 ? 0 : 1;
+                if (y == 5 && u > 1) c = 3;
+                if ((y == 2 || y == 19) && u == 2) c = 4;
+                if (rng.Next(12) == 0) c = c == 3 ? 2 : 5;
+                tex.SetPixel(x, y, u < 0 ? Color.clear : (Color)palette[c]);
+            }
+            tex.Apply(false, true);
+            return Sprite.Create(tex, new Rect(0,0,width,height), Vector2.one * .5f, Sprites.PPU, 0, SpriteMeshType.FullRect);
+        }
+
+        /// <summary>老鬼的黑市，货盘留在地面，补货只替换盘上的商品。</summary>
         void SetupShop()
         {
             var t = transform;
+            if (largeTray == null) largeTray = DisplayTray(54);
+            if (smallTray == null) smallTray = DisplayTray(32);
+            for (int i = -2; i <= 2; i++)
+            {
+                Sprites.Make(t, "Display", Mathf.Abs(i) == 2 ? smallTray : largeTray, Color.white, -29990,
+                    Center + new Vector2(i * 2.45f, .55f));
+                Sprites.Make(t, "Supply", smallTray, Color.white, -29990, Center + new Vector2(i * 2.2f, -1.45f));
+            }
             var rng = new System.Random();
             var shelf = new List<WeaponPickup>();
             void Stock()
@@ -827,19 +899,19 @@ namespace NeonDrift
                 {
                     var w = Weapons.Roll(rng, Weapons.ShopOdds, taken.ToArray());
                     taken.Add(w);
-                    shelf.Add(WeaponPickup.Spawn(t, Center + new Vector2((i - 1) * 2.6f, 1.4f), w, w.price));
+                    shelf.Add(WeaponPickup.Spawn(t, Center + new Vector2((i - 1) * 2.45f, .55f), w, w.price));
                 }
             }
             Stock();
             var items = new[] { Item.RedLine, Item.Gel, Item.Cell, Item.Overload, Item.Ammo };
             for (int i = 0; i < items.Length; i++)
-                ItemPickup.Spawn(t, Center + new Vector2((i - 2f) * 2.2f, -1.0f), items[i], Items.Price(items[i]));
+                ItemPickup.Spawn(t, Center + new Vector2((i - 2f) * 2.2f, -1.45f), items[i], Items.Price(items[i]));
             // 两件义体（数值增益），₡90 一件
             var chips = Buffs.Roll(rng, 2, player, true, BuffGroup.Attack, BuffGroup.Defense, BuffGroup.Weapon, BuffGroup.Resource);
             for (int i = 0; i < chips.Count; i++)
             {
                 var b = chips[i];
-                Vector2 at = Center + new Vector2(i == 0 ? -5.2f : 5.2f, 1.4f);
+                Vector2 at = Center + new Vector2(i == 0 ? -4.9f : 4.9f, .55f);
                 var chip = Loot.Holder(t, "义体", at);
                 Loot.Px(chip.transform, 10, 10, Sprites.Hex("1e1c22"), new Vector2(0, 5));
                 Loot.Px(chip.transform, 6, 6, Buffs.GroupColor[(int)b.group], new Vector2(0, 5), 1);
@@ -854,11 +926,7 @@ namespace NeonDrift
                     return true;
                 });
             }
-            var stall = Loot.Holder(t, "Stall", Center + new Vector2(0f, 3.0f));
-            Loot.Px(stall.transform, 40, 18, Sprites.Hex("2a2420"), new Vector2(0, 9));
-            Loot.Px(stall.transform, 40, 3, Sprites.Hex("e0409a"), new Vector2(0, 19), 1);
-            Atmosphere.Lamp(t, Center + new Vector2(0f, 3.8f), Sprites.Hex("e0409a"), 6f, 1.0f);
-            ActionPoint.Spawn(t, Center + new Vector2(0f, 3.0f), "Old Ghost's Market", "E  Restock the weapon rack (₡25, once)", p =>
+            ActionPoint.Spawn(t, Center + new Vector2(-7.1f, .7f), "Old Ghost's Market", "E  Restock the weapon rack (₡25, once)", p =>
             {
                 if (p.credits < 25) { GreyboxHUD.Message($"Not enough credits (need ₡{25 - p.credits} more)", 1.5f); return false; }
                 p.credits -= 25;
@@ -946,6 +1014,7 @@ namespace NeonDrift
         {
             get
             {
+                if (Indoors) return new Rect(Center.x - 12, Center.y - 6.24f, 24, 16);
                 Vector2 a = Iso.W(bx - BackNW, by - BackNE), b = Iso.W(bx + gx, by - BackNE), c = Iso.W(bx + gx, by + gy), d = Iso.W(bx - BackNW, by + gy);
                 float xMin = Mathf.Min(a.x, b.x, c.x, d.x) - 1f, xMax = Mathf.Max(a.x, b.x, c.x, d.x) + 1f;
                 float yMin = Mathf.Min(a.y, b.y, c.y, d.y) - 2f, yMax = Mathf.Max(a.y, b.y, c.y, d.y) + 6f;

@@ -370,6 +370,22 @@ namespace NeonDrift
         public string title;
         public Vector2 Foot { get; private set; }
         Vector2 point, labelAt;
+        public bool IsDoor { get; private set; }
+
+        public static Ladder Door(Transform parent, Vector2 threshold, RoomKind target, string title)
+        {
+            var door = new GameObject("Exit door").AddComponent<Ladder>();
+            door.transform.SetParent(parent, false);
+            door.IsDoor = true;
+            door.target = target;
+            door.title = title;
+            door.Foot = threshold;
+            door.point = threshold + new Vector2(-0.45f, -0.5f);
+            door.labelAt = threshold + Vector2.up * 1.7f;
+            door.radius = 1.5f;
+            door.enabled = false;
+            return door;
+        }
 
         public static Ladder Build(Transform parent, float tx, float y0, RoomKind target, string title, bool fork = false, float height = LadderArt.HeightUnits, bool locked = false)
         {
@@ -420,7 +436,7 @@ namespace NeonDrift
         public void Unlock()
         {
             if (enabled) return;
-            mainSr.sprite = art.main; glowSr.sprite = art.glow;
+            if (!IsDoor) { mainSr.sprite = art.main; glowSr.sprite = art.glow; }
             if (lamp != null) lamp.enabled = true;
             enabled = true;
         }
@@ -431,7 +447,7 @@ namespace NeonDrift
         public override Vector2 Point => point;
         public override Vector2 LabelPoint => labelAt;
         public override string Label => title;
-        public override string Prompt => $"E  Climb: {title}";
+        public override string Prompt => IsDoor ? $"E  {title}" : $"E  Climb: {title}";
         public override void Use(PlayerController p) => GameRoot.I.Climb(this);
     }
 }

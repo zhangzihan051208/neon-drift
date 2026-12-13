@@ -27,6 +27,10 @@ namespace NeonDrift
         const float PillarBaseDown = 3.5f;                                   // 柱脚在水平线下面多少格（离镜头比水平线近）
 
         static Backdrop inst;
+        public static void SetVisible(bool visible)
+        {
+            if (inst != null) inst.gameObject.SetActive(visible);
+        }
         Transform far, farFx, pillars, pillarL, pillarR;
         SpriteRenderer farSr;
         string theme;

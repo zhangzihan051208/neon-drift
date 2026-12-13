@@ -67,6 +67,35 @@ namespace NeonDrift
                 {
                     var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
                     if (!tex.LoadImage(File.ReadAllBytes(png))) continue;
+                    // 原图将青光烘在金属上，灯罩保留暖色，桩身只保留暗部层次。
+                    string asset = Path.GetFileNameWithoutExtension(png);
+                    bool pole = asset == "lamp" || asset == "pile";
+                    bool worn = (Path.GetFileName(dir) == "covers" && asset != "vending") ||
+                                (Path.GetFileName(dir) == "props" && !pole && asset != "neonsign" && asset != "firebarrel");
+                    if (asset == "lamp") StreetWear.Lamp(tex);
+                    else if (pole || worn)
+                    {
+                        var pixels = tex.GetPixels32();
+                        for (int i=0;i<pixels.Length;i++)
+                        {
+                            var c = pixels[i];
+                            if (c.a==0) continue;
+                            int v = (c.r*2+c.g*3+c.b)/6;
+                            if (worn)
+                            {
+                                float fade = Mathf.Clamp01((Mathf.Max(c.r,c.b)-Mathf.Min(c.r,c.b)-10)/52f);
+                                int grey = Mathf.Min(97,v+6);
+                                pixels[i]=Color32.Lerp(c, new Color32((byte)grey,(byte)(grey-2),(byte)grey,c.a),.2f+.62f*fade);
+                            }
+                            else
+                            {
+                                v = Mathf.Min(46, (c.r*2+c.g+c.b)/10);
+                                pixels[i]=new Color32((byte)v,(byte)v,(byte)(v+3),c.a);
+                            }
+                        }
+                        tex.SetPixels32(pixels);
+                        tex.Apply(false);
+                    }
                     var meta = new Meta();
                     string js = Path.ChangeExtension(png, ".json");
                     if (File.Exists(js)) JsonUtility.FromJsonOverwrite(File.ReadAllText(js), meta);
@@ -79,10 +108,17 @@ namespace NeonDrift
                     // 人物放大以后，场景里的东西跟着放大：车、电话亭、路灯 1.5 倍，掩体和杂物 1.2 倍；大门和桩子本来就是按新尺寸做的
                     string cat = Path.GetFileName(dir);
                     float sc = cat == "bossarena" ? (nm == "station" ? 0.85f : 1.2f) : cat == "gates" || cat == "platform" ? 1f : cat == "unique" || nm == "lamp" ? 1.5f : 1.2f;
+                    // 泵站新图按最终像素尺寸绘制，弯管底座之间也算占地。
+                    if (cat == "bossarena")
+                    {
+                        if (nm == "relief_pipe") { sc = 1f; fp = new Vector2(4.5f, 1f); }
+                        if (nm == "flood_bags") { sc = 1f; fp = new Vector2(3.9f, 0.9f); }
+                        if (nm.StartsWith("wet_slab")) { sc = 1f; fp = Vector2.zero; }
+                    }
                     fp *= sc;
                     list.Add(new Entry { name = nm, sprite = sp, foot = meta.foot, light = meta.light ?? "", unique = meta.unique ?? "", footX = fp.x, footY = fp.y, fire = new Vector2(meta.fireX, meta.fireY < 0f ? -1f : meta.fireY * sc) / Sprites.PPU * new Vector2(sc, 1f),
                                          scale = sc, wind = meta.wind, tex = tex, pivot = new Vector2(meta.pivotX, meta.pivotY),
-                                         glow = Path.GetFileName(dir) == "decals" ? null : Glow.Extract(tex, new Vector2(meta.pivotX, meta.pivotY), 1) });
+                                         glow = pole || worn || cat == "interiors" || cat == "decals" ? null : Glow.Extract(tex, new Vector2(meta.pivotX, meta.pivotY), 1) });
                     n++;
                 }
                 cats[Path.GetFileName(dir)] = list;
@@ -117,7 +153,7 @@ namespace NeonDrift
             // 发光部分（路灯灯罩、售货机屏幕、霓虹牌、电话亭、车灯、电网）；自己已经带灯的（路灯、火桶）不再加灯
             if (e.glow != null)
                 Glow.Attach(sr.transform, parent, e.glow, flip, 10, string.IsNullOrEmpty(e.light) ? 1 : 0, null,
-                            new System.Random(Mathf.RoundToInt(tile.x * 97 + tile.y * 31)), flicker: e.unique == "", scale: e.scale);
+                            new System.Random(Mathf.RoundToInt(tile.x * 97 + tile.y * 31)), flicker: e.unique == "", reflect: e.name != "station", scale: e.scale);
             return go;
         }
 
