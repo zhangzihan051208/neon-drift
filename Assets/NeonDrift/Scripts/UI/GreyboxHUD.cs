@@ -7,8 +7,7 @@ namespace NeonDrift
     /// 战斗界面（IMGUI，画法在 UiKit）。布局：
     ///   左上  状态面板：生命格、护甲格、电量、闪移、RAM、信用点
     ///   右上  房间面板：区域、第几间、波次 / 剩几个；下面一排已拿到的增益
-    ///   左下  武器栏：两个枪位 + 近战位；手上那把描洋红边，技能条上标出技能键；最下面一道负重
-    ///   右下  常用按键提示（最近摸手柄就显示手柄键）
+    ///   左下  当前装备圆盘、弹药、技能与负重
     ///   世界里  拾取物 / 能互动的东西的名字、换弹条、骇入选框、飘字；中下方的提示消息；转场黑幕
     /// </summary>
     public class GreyboxHUD : MonoBehaviour
@@ -58,7 +57,7 @@ namespace NeonDrift
         {
             var root = GameRoot.I;
             var p = root != null ? root.Player : null;
-            if (p == null || Menus.OnTitle) return;                                     // 开始页面上不画 HUD
+            if (p == null || Menus.OnTitle || ChoiceMenu.Blocking || DialogueScene.Blocking) return;                                     // 开始页面上不画 HUD
             float s = UiKit.S;
             var cam = Camera.main;
 
@@ -66,7 +65,7 @@ namespace NeonDrift
             Vitals(p, s);
             RoomInfo(root, p, s);
             Dock(p, s);
-            KeyHints(s);
+
             if (cam != null) Pops(cam, s);
 
             if (Fade > 0.001f) UiKit.Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0f, 0f, 0f, Mathf.Clamp01(Fade)));
@@ -81,9 +80,9 @@ namespace NeonDrift
         {
             int hpN = Mathf.CeilToInt(p.Hp.max);
             float cw = 13 * s, gap = 2 * s;
-            float w = Mathf.Max(230 * s, 20 * s + hpN * (cw + gap) + 10 * s + p.MaxArmor * 11 * s + 16 * s);
+            float w = Mathf.Max(208 * s, 20 * s + hpN * (cw + gap) + 10 * s + p.MaxArmor * 11 * s + 16 * s);
             var r = new Rect(10 * s, 10 * s, w, 58 * s);
-            UiKit.Panel(r, new Color(UiKit.Amber.r, UiKit.Amber.g, UiKit.Amber.b, 0.55f));
+            UiKit.Fill(r, new Color(.028f,.023f,.047f,.76f));
             float x = r.x + 10 * s, y = r.y + 8 * s;
 
             // 生命 + 护甲（护甲正在恢复的那格按进度填）
@@ -119,13 +118,13 @@ namespace NeonDrift
             if (room != null)
             {
                 string kind = room.Kind == RoomKind.Shop ? "Black Market" : room.Kind == RoomKind.Event ? "Event" : room.Kind == RoomKind.Signal ? "Ghost Channel" : room.Kind == RoomKind.Boss ? "Pump Station No. 4" : "Combat";
-                var r = new Rect(right - 220 * s, y, 220 * s, 38 * s);
-                UiKit.Panel(r, new Color(UiKit.Amber.r, UiKit.Amber.g, UiKit.Amber.b, 0.55f));
+                var r = new Rect(right - 197 * s, y, 197 * s, 38 * s);
+                UiKit.Fill(r, new Color(.028f,.023f,.047f,.76f));
                 UiKit.Text(new Rect(r.x + 10 * s, r.y + 3 * s, r.width - 20 * s, 16 * s), T("FLOODED DISTRICT"), UiKit.St(11, TextAnchor.MiddleLeft, true), UiKit.Amber);
                 UiKit.Text(new Rect(r.x + 10 * s, r.y + 3 * s, r.width - 20 * s, 16 * s), (room.Kind == RoomKind.Boss ? T("BOSS") : Loc.T("ROOM {0}/{1}", room.Index, WorldBuilder.Part1Rooms)), UiKit.St(9, TextAnchor.MiddleRight), UiKit.Ink);
                 string state = room.Cleared ? T("CLEARED") : room.Kind == RoomKind.Boss ? T("DRAIN KING")
                              : Loc.T("WAVE {0}/{1}", room.Wave, room.WaveCount) + "  ·  " + Loc.T("{0} LEFT", room.Alive);
-                UiKit.Text(new Rect(r.x + 10 * s, r.y + 19 * s, r.width - 20 * s, 14 * s), T(kind), UiKit.St(9), UiKit.Dim);
+                UiKit.Text(new Rect(r.x + 10 * s, r.y + 19 * s, r.width - 20 * s, 14 * s), T(kind), UiKit.St(9), UiKit.Ink);
                 UiKit.Text(new Rect(r.x + 10 * s, r.y + 19 * s, r.width - 20 * s, 14 * s), state, UiKit.St(9, TextAnchor.MiddleRight, true), room.Cleared ? UiKit.Amber : UiKit.Ink);
                 y = r.yMax + 6 * s;
             }
@@ -153,23 +152,47 @@ namespace NeonDrift
         // ---------------------------------------------------------------- 左下：武器栏
         void Dock(PlayerController p, float s)
         {
-            float h = 50 * s, y = Screen.height - 16 * s - h, x = 10 * s;
-            var inHand = p.InHand;
-            for (int i = 0; i < 2; i++)
+            var w=p.InHand;
+            if(w==null) return;
+            bool melee=w==p.MeleeWeapon;
+            var color=w.signature?Weapons.SignatureCol:Weapons.RarityColor[(int)w.rarity];
+            float x=16*s, y=Screen.height-97*s;
+            var disk=new Rect(x,y,66*s,66*s);
+            var old=GUI.color;
+            GUI.color=p.Reloading?Reload:color;
+            GUI.DrawTexture(disk,Dial(true));
+            GUI.color=Color.white;
+            GUI.DrawTexture(disk,Dial(false));
+            var art=WeaponArt.Tex(w);
+            if(art!=null)
             {
-                var w = p.Slots[i];
-                float cw = i == 0 ? 180 * s : 160 * s;
-                WeaponCard(p, w, new Rect(x, y, cw, h), w != null && w == inHand, false, s);
-                x += cw + 8 * s;
+                var matrix=GUI.matrix;
+                GUIUtility.RotateAroundPivot(-22,disk.center);
+                GUI.DrawTexture(new Rect(x+9*s,y+19*s,48*s,28*s),art,ScaleMode.ScaleToFit);
+                GUI.matrix=matrix;
             }
-            if (p.MeleeWeapon != null) { WeaponCard(p, p.MeleeWeapon, new Rect(x, y, 160 * s, h), p.MeleeWeapon == inHand, true, s); x += 160 * s; }
-
-            // 负重：武器栏下面一道
-            var lr = new Rect(10 * s, Screen.height - 10 * s, x - 10 * s - 90 * s, 3 * s);
-            float lf = p.Load / (float)p.Capacity;
-            UiKit.Bar(lr, lf, lf >= 1f ? Sprites.Hex("e0703a") : new Color(0.69f, 0.63f, 0.5f), false);
-            UiKit.Text(new Rect(lr.xMax + 6 * s, lr.y - 6 * s, 90 * s, 14 * s), Loc.T("LOAD {0}/{1}", p.Load, p.Capacity), UiKit.St(8), UiKit.Dim);
-
+            GUI.color=old;
+            float tx=x+73*s;
+            UiKit.Text(new Rect(tx,y+5*s,165*s,15*s),T(w.name),UiKit.St(10,TextAnchor.MiddleLeft,true),Color.white);
+            string count=melee?T(Weapons.ReachName(w.reach)):p.Ammo(w).ToString();
+            var big=UiKit.St(melee?12:19,TextAnchor.MiddleLeft,true);
+            UiKit.Text(new Rect(tx,y+19*s,150*s,23*s),count,big,!melee && p.Ammo(w)==0?UiKit.Hp:Color.white);
+            if(!melee)
+            {
+                string reserve=w.thrown?"":$"   +{p.Reserve(w)}";
+                UiKit.Text(new Rect(tx+UiKit.Width(count,big)+4*s,y+23*s,110*s,19*s),"/ "+p.MagSize(w)+reserve,UiKit.St(10),UiKit.Ink);
+            }
+            var skill=WeaponSkills.Of(w);
+            if(skill!=null)
+            {
+                float ready=p.SkillReady01(w);
+                var tone=ready>=1?UiKit.Amber:UiKit.Ink;
+                string detail=ready>=1?"":$"  {p.SkillLeft(w):0.0}s";
+                UiKit.Text(new Rect(tx,y+43*s,160*s,14*s),(UiKit.Pad?"RB  ":"C  ")+T(skill.name)+detail,UiKit.St(9),tone);
+                UiKit.Bar(new Rect(tx,y+58*s,54*s,2*s),ready,tone,false);
+            }
+            string swap=UiKit.Pad?"Y":"Q";
+            UiKit.Text(new Rect(x,y+70*s,180*s,14*s),swap+"  "+T("Swap")+"    /    "+Loc.T("LOAD {0}/{1}",p.Load,p.Capacity),UiKit.St(8),p.Load>=p.Capacity?UiKit.Amber:UiKit.Ink);
             // 换弹：头顶一条小进度条
             if (p.Reloading && Camera.main != null)
             {
@@ -180,76 +203,37 @@ namespace NeonDrift
             }
         }
 
-        /// <summary>一个武器位：手上那把描洋红边、左边一道洋红条；武器图浮在面板上方；右边是弹药；底下一条技能（手上那把标出技能键）。</summary>
-        void WeaponCard(PlayerController p, WeaponDef w, Rect r, bool inHand, bool melee, float s)
+        static Texture2D rim,face;
+        static Texture2D Dial(bool ring)
         {
-            if (w == null)
+            var tex=ring?rim:face;
+            if(tex!=null) return tex;
+            const int n=192;
+            tex=new Texture2D(n,n,TextureFormat.RGBA32,false){filterMode=FilterMode.Bilinear,wrapMode=TextureWrapMode.Clamp};
+            var pixels=new Color32[n*n];
+            for(int y=0;y<n;y++)
+            for(int x=0;x<n;x++)
             {
-                UiKit.Panel(r, new Color(0.4f, 0.36f, 0.36f, 0.35f), new Color(0.03f, 0.025f, 0.035f, 0.55f), false);
-                UiKit.Text(r, T("(empty gun slot)"), UiKit.St(9, TextAnchor.MiddleCenter), UiKit.Dim);
-                return;
+                var p=new Vector2(x-95.5f,y-95.5f);
+                float r=p.magnitude;
+                if(ring)
+                {
+                    if(r>89 && r<95 && Mathf.Abs(p.x)>4 && Mathf.Abs(p.y)>4)
+                        pixels[y*n+x]=Color.white;
+                }
+                else if(r<86)
+                {
+                    float v=.08f+.19f*Mathf.Clamp01(1-r/80);
+                    if(r>76 && Mathf.Abs(Mathf.Sin(Mathf.Atan2(p.y,p.x)*24))<.17f) v=.5f;
+                    pixels[y*n+x]=new Color(v,v,v+.035f,.92f);
+                }
             }
-            Color rar = w.signature ? Weapons.SignatureCol : Weapons.RarityColor[(int)w.rarity];
-            Color line = inHand ? UiKit.Pink : new Color(rar.r, rar.g, rar.b, 0.45f);
-            UiKit.Panel(r, line, inHand ? new Color(0.09f, 0.04f, 0.07f, 0.9f) : new Color(0.04f, 0.03f, 0.045f, 0.75f), inHand);
-            if (inHand) UiKit.Fill(new Rect(r.x + 1 * s, r.y + 6 * s, 2 * s, r.height - 12 * s), UiKit.Pink);
-
-            // 武器图浮在上面
-            var gc = GUI.color;
-            GUI.color = inHand ? Color.white : new Color(1f, 1f, 1f, 0.5f);
-            WeaponArt.DrawGUI(w, new Rect(r.x + 8 * s, r.y - 22 * s, r.width - 16 * s, 20 * s));
-            GUI.color = gc;
-
-            Color ink = inHand ? Color.white : new Color(0.66f, 0.63f, 0.62f);
-            float tx = r.x + 9 * s;
-            UiKit.Text(new Rect(tx, r.y + 3 * s, r.width * 0.62f, 14 * s), T(w.name), UiKit.St(9.5f, TextAnchor.MiddleLeft, true), ink);
-            string sub = melee ? $"{T(Weapons.Tag(w))} · {T(Weapons.ReachName(w.reach))} · {Loc.T("Wt {0}", w.weight)}"
-                               : $"{T(Weapons.Tag(w))} · {(w.energy > 0f ? Loc.T("{0} pwr", w.energy.ToString("0.##")) : T("no power"))}";
-            UiKit.Text(new Rect(tx, r.y + 16 * s, r.width * 0.7f, 11 * s), sub, UiKit.St(7.5f), new Color(ink.r, ink.g, ink.b, 0.65f));
-
-            // 右上：弹药（近战位：右键键帽）
-            if (melee) UiKit.Keys(r.xMax - 8 * s - KeyW(UiKit.Pad ? "B" : "RMB", s), r.y + 4 * s, UiKit.Pad ? "B" : "RMB", UiKit.Amber, 8);
-            else
-            {
-                string big = p.Ammo(w).ToString(), small = w.thrown ? "/" + p.MagSize(w) : $"/{p.MagSize(w)}  +{p.Reserve(w)}";
-                var bst = UiKit.St(15, TextAnchor.MiddleRight, true); var sst = UiKit.St(8, TextAnchor.MiddleRight);
-                float sw = UiKit.Width(small, sst);
-                bool empty = p.Ammo(w) <= 0;
-                UiKit.Text(new Rect(r.xMax - 8 * s - sw, r.y + 6 * s, sw, 14 * s), small, sst, new Color(ink.r, ink.g, ink.b, 0.6f));
-                UiKit.Text(new Rect(r.x, r.y + 1 * s, r.width - 10 * s - sw, 22 * s), big, bst, empty ? UiKit.Hp : ink);
-                if (inHand && p.Reloading) UiKit.Fill(new Rect(r.x + 6 * s, r.yMax - 3 * s, (r.width - 12 * s) * p.ReloadProgress, 2 * s), Reload);
-            }
-
-            // 技能条
-            var sk = WeaponSkills.Of(w);
-            if (sk == null) return;
-            var sr = new Rect(r.x + 8 * s, r.yMax - 17 * s, r.width - 16 * s, 12 * s);
-            float k = p.SkillReady01(w);
-            bool ready = k >= 1f;
-            float kx = sr.x;
-            if (inHand) kx += UiKit.Key(sr.x, sr.y - 1 * s, UiKit.Pad ? "RB" : "C", ready ? UiKit.Amber : UiKit.Dim, 7) + 4 * s;
-            var bar = new Rect(kx, sr.yMax, sr.xMax - kx, 2 * s);
-            UiKit.Fill(bar, new Color(0.2f, 0.16f, 0.18f, 0.9f));
-            UiKit.Fill(new Rect(bar.x, bar.y, bar.width * k, bar.height), ready ? (inHand ? UiKit.Amber : new Color(0.7f, 0.6f, 0.45f, 0.8f)) : new Color(0.55f, 0.45f, 0.4f, 0.7f));
-            string label = T(sk.name) + (ready ? "" : $"  {p.SkillLeft(w):0.0}s");
-            UiKit.Text(new Rect(kx, sr.y - 1 * s, sr.xMax - kx, 11 * s), label, UiKit.St(7.5f, TextAnchor.MiddleLeft, inHand), inHand && ready ? UiKit.Amber : new Color(ink.r, ink.g, ink.b, 0.7f));
+            tex.SetPixels32(pixels);
+            tex.Apply(false,true);
+            if(ring) rim=tex; else face=tex;
+            return tex;
         }
-
         static float KeyW(string key, float s) => Mathf.Max(14 * s, UiKit.Width(key, UiKit.St(8, TextAnchor.MiddleCenter, true)) + 8 * s);
-
-        // ---------------------------------------------------------------- 右下：常用按键
-        static readonly (string kb, string pad, string label)[] HintKeys =
-        {
-            ("C", "RB", "Skill"), ("Space", "A", "Dash"), ("F", "LB", "Hack"), ("Q", "Y", "Swap"), ("E", "X", "Interact"), ("Esc", "Start", "Menu"),
-        };
-        void KeyHints(float s)
-        {
-            var items = new (string, string)[HintKeys.Length];
-            for (int i = 0; i < HintKeys.Length; i++) items[i] = (UiKit.Pad ? HintKeys[i].pad : HintKeys[i].kb, T(HintKeys[i].label));
-            var c = GUI.color; GUI.color = new Color(1f, 1f, 1f, 0.7f);
-            UiKit.Hints(Screen.width - 12 * s, Screen.height - 24 * s, items, 8);
-            GUI.color = c;
-        }
 
         // ---------------------------------------------------------------- 世界里的字
         void WorldLabels(PlayerController p, Camera cam, float s)

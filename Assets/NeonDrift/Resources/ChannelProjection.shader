@@ -56,7 +56,11 @@ Shader "NeonDrift/ChannelProjection"
                     }
                     return float4(tint+lines*.32,saturate(lines*.9+halo*.75)*_Open);
                 }
-                float2 q=(floor(uv*192)+.5)/192;
+                float2 q=(floor(uv*256)+.5)/256;
+                float burst=smoothstep(.72,.96,sin(t*3.1)*cos(t*.73));
+                float row=floor(uv.y*26);
+                float shift=frac(sin(row*13.47+floor(t*18))*378.213)-.5;
+                q.x+=shift*step(.28,abs(shift))*(.006+burst*.112);
                 float band=frac(t*.32);
                 float sweep=saturate(1-abs(q.y-band)*45);
                 q.x+=.006*sweep;
@@ -68,10 +72,13 @@ Shader "NeonDrift/ChannelProjection"
                 float rays=.4+.6*pow(abs(sin(p.x*54/(uv.y+.3)+t)),12);
                 float noise=frac(sin(dot(floor(uv*float2(65,90))+floor(t*8),float2(21.3,17.1)))*2157.8);
                 float fade=smoothstep(.06,.34,uv.y+noise*.055);
-                float3 rgb=lerp(tint, c.rgb*1.15+tint*(.036+.22*sweep),c.a*fade);
+                float split=.002+burst*.017;
+                c.r=max(c.r,tex2D(_Figure,q+float2(split,0)).r*burst);
+                c.b=max(c.b,tex2D(_Figure,q-float2(split,0)).b*burst);
+                float3 rgb=lerp(tint, c.rgb*1.12+tint*(.018+.18*sweep),c.a*fade);
                 float alpha=max((c.a*.88+outline*.7)*fade,glow*rays*.48);
                 alpha=max(alpha,step(.975,noise)*saturate(1-abs(p.x))*saturate(1-uv.y*2.4));
-                return float4(rgb*lines,alpha*saturate((_Open-uv.y)*9+1));
+                return float4(rgb*lines,alpha*saturate((_Open-uv.y)*9+1)*(1-burst*.26)*step(abs(q.x-.5),.499));
             }
             ENDHLSL
         }

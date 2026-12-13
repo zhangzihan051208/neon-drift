@@ -250,7 +250,7 @@ namespace NeonDrift
         {
             float rowH = 26 * s, h = 62 * s + items.Count * rowH + 12 * s;
             var r = new Rect(Screen.width / 2f - w / 2f, Screen.height / 2f - h / 2f, w, h);
-            UiKit.Panel(r, new Color(Amber.r, Amber.g, Amber.b, 0.7f));
+            MenuSurface(r,s);
             UiKit.Header(new Rect(r.x + 18 * s, r.y + 12 * s, r.width - 36 * s, 26 * s), Loc.T(title), Amber, 16);
             Fill(new Rect(r.x + 18 * s, r.y + 44 * s, r.width - 36 * s, 1 * s), new Color(Amber.r, Amber.g, Amber.b, 0.3f));
             DrawList(items, r.x + 18 * s, r.y + 52 * s, r.width - 36 * s, s, centered: false);
@@ -272,22 +272,16 @@ namespace NeonDrift
                 {
                     Fill(row, new Color(Pink.r, Pink.g, Pink.b, 0.14f));
                     Fill(new Rect(row.x, row.y, 3 * s, row.height), Pink);
-                    Fill(new Rect(row.xMax - 3 * s, row.y, 3 * s, row.height), new Color(Pink.r, Pink.g, Pink.b, 0.5f));
                 }
                 string label = Loc.T(it.label());
                 UiKit.Text(new Rect(row.x + 12 * s, row.y, row.width - 24 * s, row.height), hot && centered ? $"›  {label}  ‹" : label, txt, hot ? Color.white : Ink);
                 if (it.slider != null)
                 {
-                    // 数值条：10 小格，像电量格
-                    var bar = new Rect(row.x + row.width * 0.5f, row.y + row.height / 2f - 4 * s, row.width * 0.34f, 8 * s);
-                    float v = it.slider(), cw = (bar.width - 9 * 2 * s) / 10f;
-                    for (int k = 0; k < 10; k++)
-                    {
-                        var c = new Rect(bar.x + k * (cw + 2 * s), bar.y, cw, bar.height);
-                        float f = Mathf.Clamp01(v * 10f - k);
-                        Fill(c, new Color(0.18f, 0.14f, 0.17f));
-                        if (f > 0f) Fill(new Rect(c.x, c.y, c.width * f, c.height), hot ? Pink : Amber);
-                    }
+                    var bar = new Rect(row.x + row.width * 0.5f, row.center.y-1.5f*s, row.width * 0.34f, 3*s);
+                    float v = Mathf.Clamp01(it.slider());
+                    Fill(bar,new Color(.22f,.2f,.25f));
+                    Fill(new Rect(bar.x,bar.y,bar.width*v,bar.height),hot?Pink:Amber);
+                    Fill(new Rect(bar.x+bar.width*v-1.5f*s,row.center.y-4*s,3*s,8*s),Ink);
                     UiKit.Text(new Rect(bar.xMax, row.y, row.xMax - bar.xMax - 8 * s, row.height), it.value(), val, Ink);
                     var hit = new Rect(bar.x - 6 * s, row.y, bar.width + 12 * s, row.height);
                     if ((e.type == EventType.MouseDown || e.type == EventType.MouseDrag) && e.button == 0 && hit.Contains(e.mousePosition))
@@ -306,12 +300,19 @@ namespace NeonDrift
             }
         }
 
+        static void MenuSurface(Rect r,float s)
+        {
+            Fill(r,new Color(.046f,.042f,.066f,.97f));
+            Fill(new Rect(r.x,r.y,42*s,3*s),Pink);
+            Fill(new Rect(r.x+44*s,r.y,9*s,3*s),Amber);
+        }
+
         void DrawControls(List<Item> items, float s)
         {
             float rowH = 17 * s, w = 560 * s;
             float h = 64 * s + ControlRows.Length * rowH + 44 * s;
             var r = new Rect(Screen.width / 2f - w / 2f, Screen.height / 2f - h / 2f, w, h);
-            UiKit.Panel(r, new Color(Amber.r, Amber.g, Amber.b, 0.7f));
+            MenuSurface(r,s);
             UiKit.Header(new Rect(r.x + 18 * s, r.y + 12 * s, 260 * s, 26 * s), Loc.T("CONTROLS"), Amber, 16);
             float cAct = r.x + 30 * s, cKb = r.x + 250 * s, cPad = r.x + 420 * s;
             var colSt = UiKit.St(8, TextAnchor.MiddleLeft, true);

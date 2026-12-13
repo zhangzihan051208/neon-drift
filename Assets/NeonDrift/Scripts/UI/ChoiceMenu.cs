@@ -38,7 +38,8 @@ namespace NeonDrift
         static Texture2D Poster(string id)
         {
             if (posters.TryGetValue(id, out var tex)) return tex;
-            string p = Path.Combine(Application.streamingAssetsPath, "Channel", "poster_" + id + ".png");
+            string p = Path.Combine(Application.streamingAssetsPath, "Channel", "action_" + id + ".png");
+            if (!File.Exists(p)) p = Path.Combine(Application.streamingAssetsPath, "Channel", "poster_" + id + ".png");
             tex = null;
             if (File.Exists(p))
             {
@@ -73,7 +74,7 @@ namespace NeonDrift
                 m.title = Loc.T("Choose an implant");
                 m.quote = Loc.T("\"Pick one. Anesthetic is extra. Kidding.\"");
             }
-            m.live = LivePortrait.Get(ai >= 0 ? Protocols.AiId[ai] : "clinic");
+            m.live = ai < 0 ? LivePortrait.Get("clinic") : null;
             m.live?.Restart();
             GreyboxHUD.Message("", 0f);                                     // 底下的提示 / AI 对话框收起来
             Sfx.Play("swap", 0.6f, null, 0f);
@@ -143,151 +144,74 @@ namespace NeonDrift
         static float Ease(float x) { x = Mathf.Clamp01(x); return 1f - Mathf.Pow(1f - x, 3f); }
         static readonly Color InkC = new Color(0.047f, 0.04f, 0.055f), PaperC = new Color(0.965f, 0.94f, 0.91f);
 
-        /// <summary>海报显示倍数（以 270×400 为一倍；图本身是 540×800，1080p 下正好一比一）：屏幕高度的 0.78，太宽再缩。</summary>
-        const float FigureScale = 1.3f;                                 // 动态立绘相对原海报尺寸的放大倍数
-        static float PosterPs(float s)
+        // 卡片绘制和鼠标命中共用布局，窄屏优先给文字留宽。
+        float CardsX(float s) => Mathf.Min(424*s,Screen.width*.475f);
+        Rect CardRect(int i,float s)
         {
-            float ps = Screen.height * 0.78f / 400f;
-            if (270 * ps > Screen.width * 0.42f) ps = Screen.width * 0.42f / 270f;
-            return ps;
-        }
-        float CardsX(float s) => 46 * s + 270 * PosterPs(s) + 50 * s;
-
-        Rect CardRect(int i, float s)
-        {
-            float x = CardsX(s), w = Mathf.Min(500 * s, Screen.width - x - 40 * s), h = 76 * s, gap = 16 * s;
-            float total = opts.Count * h + (opts.Count - 1) * gap;
-            float y0 = Screen.height * 0.5f - total * 0.5f + 34 * s;
-            return new Rect(x + i * 10 * s, y0 + i * (h + gap), w, h);          // 一张比一张往右错一点，像台阶
+            float x=CardsX(s);
+            float width=Mathf.Min(Screen.width-x-34*s,520*s);
+            return new Rect(x+(sel==i?0:9*s),(154+i*98)*s,width,86*s);
         }
 
         void OnGUI()
         {
             if (!open || opts == null) return;
-            GUI.depth = -200;
-            float s = UiKit.S;
-            float a = Ease(t / 0.2f);
-            var m0 = GUI.matrix;
-
-            // 压暗 + 斜切过屏幕的色带（上下各一道黑白细线）
-            UiKit.Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0.02f, 0.015f, 0.03f, 0.74f * a));
-            float bandIn = Ease((t - 0.02f) / 0.25f);
-            var c0 = new Vector2(Screen.width * 0.55f, Screen.height * 0.56f);
-            GUIUtility.RotateAroundPivot(-11f, c0);
-            float bw = Screen.width * 1.8f, bh = 210 * s;
-            float bx = c0.x - bw / 2 + (1f - bandIn) * Screen.width;
-            UiKit.Fill(new Rect(bx, c0.y - bh / 2 - 14 * s, bw, 6 * s), new Color(PaperC.r, PaperC.g, PaperC.b, 0.9f * a));
-            UiKit.Fill(new Rect(bx, c0.y - bh / 2, bw, bh), new Color(col.r, col.g, col.b, 0.9f * a));
-            UiKit.Fill(new Rect(bx, c0.y + bh / 2, bw, 22 * s), new Color(InkC.r, InkC.g, InkC.b, 0.95f * a));
-            // 色带上的网点（一排排小方块，越往右越密）
-            for (int r = 0; r < 5; r++)
-                for (int k = 0; k < 60; k++)
-                {
-                    float q = k / 60f, sz = (1.5f + 3.5f * q) * s;
-                    UiKit.Fill(new Rect(bx + bw * 0.5f + k * 12 * s, c0.y - bh / 2 + 14 * s + r * 12 * s, sz, sz), new Color(InkC.r, InkC.g, InkC.b, 0.35f * a));
-                }
-            GUI.matrix = m0;
-
-            // 海报：从左边滑进来，歪一点，后面一块黑影。有分层立绘就画动起来的那张（跟着鼠标有一点视差）
-            if (poster != null || live != null)
+            GUI.depth=-200;
+            float s=UiKit.S, x=CardsX(s), h=Screen.height;
+            var old=GUI.matrix;
+            var back=new Color(.047f,.045f,.074f);
+            UiKit.Fill(new Rect(0,0,Screen.width,h),back);
+            float split=x-42*s;
+            float shift=(1-Ease(t/.28f))*split;
+            Texture art=live!=null?live.Render(Vector2.zero):poster;
+            if(art!=null)
             {
-                Texture tex = poster;
-                if (live != null)
-                {
-                    Vector2 par = Vector2.zero;
-                    if (Mouse.current != null && !UiKit.Pad)
-                    {
-                        var mp = Mouse.current.position.ReadValue();
-                        par = new Vector2(Mathf.Clamp(mp.x / Screen.width * 2f - 1f, -1f, 1f), Mathf.Clamp(1f - mp.y / Screen.height * 2f, -1f, 1f));
-                    }
-                    tex = live.Render(par);
-                }
-                // 动态立绘是透明底的形象，画大一点（1.3 倍），中心对着原来海报的位置；卡片的位置不变，叠一点没关系（卡片画在上面）
-                float ps0 = PosterPs(s), ps = ps0 * (live != null ? FigureScale : 1f);
-                float pw = 270 * ps, ph = 400 * ps;
-                float slide = Ease((t - 0.05f) / 0.3f);
-                float px0 = Mathf.Max(8 * s, 46 * s + 270 * ps0 * 0.5f - pw * 0.5f), py0 = Screen.height * 0.5f - ph * (live != null ? 0.47f : 0.5f);
-                var pr = new Rect(px0 - (1f - slide) * (pw + 80 * s), py0, pw, ph);
-                GUIUtility.RotateAroundPivot(-4f, pr.center);
-                // 静态海报是一张方图，后面垫一块黑影；动态立绘是透明底的形象，不加框不垫底
-                if (live == null) UiKit.Fill(new Rect(pr.x + 10 * s, pr.y + 10 * s, pr.width, pr.height), new Color(InkC.r, InkC.g, InkC.b, 0.9f * a));
-                if (Event.current.type == EventType.Repaint) GUI.DrawTexture(pr, tex, ScaleMode.StretchToFill, live != null);
-                GUI.matrix = m0;
+                float width=split+32*s;
+                GUI.DrawTexture(new Rect(-shift,0,width,h),art,live==null?ScaleMode.ScaleAndCrop:ScaleMode.ScaleToFit,true);
             }
-
-            // 标题区：一行小字（频道 // AI 名）、大标题（白字黑底斜块）、一句台词
-            float cx = CardsX(s);
-            float hy = CardRect(0, s).y - 104 * s;
-            float tin = Ease((t - 0.08f) / 0.25f);
-            GUIUtility.RotateAroundPivot(-4f, new Vector2(cx, hy + 40 * s));
-            var ks = UiKit.St(10, TextAnchor.MiddleLeft, true);
-            UiKit.Fill(new Rect(cx - 6 * s + (1 - tin) * 300 * s, hy, UiKit.Width(kicker, ks) + 20 * s, 18 * s), new Color(col.r, col.g, col.b, a));
-            UiKit.Text(new Rect(cx + 4 * s + (1 - tin) * 300 * s, hy, 600 * s, 18 * s), kicker, ks, InkC, false);
-            var ts = UiKit.St(26, TextAnchor.MiddleLeft, true);
-            float tw = UiKit.Width(title, ts) + 30 * s;
-            UiKit.Fill(new Rect(cx + 6 * s + (1 - tin) * 400 * s, hy + 26 * s, tw, 42 * s), new Color(col.r, col.g, col.b, a));
-            UiKit.Fill(new Rect(cx + (1 - tin) * 400 * s, hy + 20 * s, tw, 42 * s), new Color(InkC.r, InkC.g, InkC.b, a));
-            UiKit.Text(new Rect(cx + 14 * s + (1 - tin) * 400 * s, hy + 20 * s, tw, 42 * s), title, ts, PaperC, false);
-            GUI.matrix = m0;
-            var qs = UiKit.St(10, TextAnchor.UpperLeft, false, true);
-            UiKit.Text(new Rect(cx + 8 * s, hy + 68 * s, Mathf.Min(520 * s, Screen.width - cx - 40 * s), 30 * s), quote, qs, new Color(PaperC.r, PaperC.g, PaperC.b, 0.85f * tin));
-
-            // 三张选项卡
-            var p = GameRoot.I != null ? GameRoot.I.Player : null;
-            for (int i = 0; i < opts.Count; i++) Card(i, s, p, m0);
-
-            // 底部按键提示
-            UiKit.Hints(Screen.width - 16 * s, Screen.height - 24 * s,
-                UiKit.Pad ? new[] { ("D-Pad↑ D-Pad↓", Loc.T("Select")), ("A", Loc.T("Confirm")) }
-                          : new[] { ("W S", Loc.T("Select")), ("E", Loc.T("Confirm")) });
+            // 切边顺着海报动作线，色条在文字区外。
+            GUIUtility.RotateAroundPivot(5f,new Vector2(split,h*.5f));
+            UiKit.Fill(new Rect(split,-h*.1f,Screen.width,h*1.2f),back);
+            UiKit.Fill(new Rect(split-6*s,-h*.1f,6*s,h*1.2f),col);
+            UiKit.Fill(new Rect(split+3*s,-h*.1f,s,h*1.2f),PaperC);
+            GUI.matrix=old;
+            var first=CardRect(0,s);
+            float w=first.width;
+            UiKit.Fill(new Rect(x,37*s,21*s,3*s),col);
+            UiKit.Text(new Rect(x+28*s,30*s,w,16*s),kicker,UiKit.St(10,TextAnchor.MiddleLeft,true),col,false);
+            UiKit.Text(new Rect(x,49*s,w,44*s),title,UiKit.St(29,TextAnchor.MiddleLeft,true),PaperC,false);
+            UiKit.Text(new Rect(x,99*s,w,39*s),quote,UiKit.St(12,TextAnchor.UpperLeft,false,true),new Color(.81f,.79f,.84f),false);
+            for(int i=0;i<opts.Count;i++) Card(i,s,GameRoot.I?.Player);
+            UiKit.Fill(new Rect(x,467*s,w,s),new Color(1,1,1,.17f));
+            UiKit.Text(new Rect(x,483*s,100*s,18*s),$"{sel+1:00}  /  {opts.Count:00}",UiKit.St(10,TextAnchor.MiddleLeft,true),col,false);
+            UiKit.Hints(x+w,485*s,UiKit.Pad ? new[] { ("D-Pad↑ D-Pad↓", Loc.T("Select")), ("A", Loc.T("Confirm")) }
+                : new[] { ("W S", Loc.T("Select")), ("E", Loc.T("Confirm")) });
         }
 
-        void Card(int i, float s, PlayerController p, Matrix4x4 m0)
+        void Card(int i,float s,PlayerController p)
         {
-            var b = opts[i];
-            bool on = i == sel;
-            float slide = Ease((t - 0.12f - i * 0.06f) / 0.28f);
-            var r = CardRect(i, s);
-            r.x += (1f - slide) * (Screen.width - r.x + 40 * s);
-            if (on) r.x -= 14 * s;
-            float flash = picking && on ? Mathf.PingPong(pickT * 14f, 1f) : 0f;
-            float fade = picking && !on ? Mathf.Clamp01(1f - pickT / 0.2f) : 1f;
-            GUIUtility.RotateAroundPivot(-3f, r.center);
-            Color chipCol = b.ai >= 0 ? col : Buffs.GroupColor[(int)b.group];
-            if (on)
-            {
-                UiKit.Fill(new Rect(r.x + 12 * s, r.y + 9 * s, r.width, r.height), new Color(col.r, col.g, col.b, fade));           // 后面垫一块 AI 色
-                UiKit.Fill(r, Color.Lerp(PaperC, Color.white, flash));
-                UiKit.Fill(new Rect(r.x - 18 * s, r.center.y - 8 * s, 12 * s, 16 * s), InkC);                                         // 左边一个黑色指针
-                UiKit.Fill(new Rect(r.x - 26 * s, r.center.y - 4 * s, 8 * s, 8 * s), col);
-            }
-            else
-            {
-                UiKit.Fill(r, new Color(InkC.r, InkC.g, InkC.b, 0.92f * fade));
-                UiKit.Fill(new Rect(r.x, r.y, 6 * s, r.height), new Color(chipCol.r, chipCol.g, chipCol.b, fade));
-                UiKit.Outline(r, new Color(PaperC.r, PaperC.g, PaperC.b, 0.25f * fade), Mathf.Max(1f, s));
-            }
-            Color txt = on ? InkC : new Color(PaperC.r, PaperC.g, PaperC.b, fade), sub = on ? new Color(0.22f, 0.2f, 0.24f) : new Color(UiKit.Ink.r, UiKit.Ink.g, UiKit.Ink.b, 0.8f * fade);
-            // 左上：动作槽 / 分类的小标签
-            string tag = Loc.T(b.ai >= 0 ? b.slot : Buffs.GroupName[(int)b.group]);
-            var cs = UiKit.St(8, TextAnchor.MiddleCenter, true);
-            float cw = UiKit.Width(tag, cs) + 12 * s;
-            UiKit.Fill(new Rect(r.x + 16 * s, r.y + 9 * s, cw, 14 * s), on ? InkC : new Color(chipCol.r, chipCol.g, chipCol.b, fade));
-            UiKit.Text(new Rect(r.x + 16 * s, r.y + 9 * s, cw, 14 * s), tag, cs, on ? chipCol : InkC, false);
-            // 右上：等级（新的 / Lv n → n+1）
-            int n = p != null ? p.N(b.id) : 0;
-            string lv = n == 0 ? Loc.T("NEW") : $"Lv {n} → {n + 1}";
-            var ls = UiKit.St(9, TextAnchor.MiddleRight, true);
-            UiKit.Text(new Rect(r.xMax - 140 * s, r.y + 8 * s, 128 * s, 16 * s), lv, ls, n == 0 ? (on ? InkC : chipCol) : txt, false);
-            // 名字（协议名去掉「AI 名：」前缀）+ 效果
-            string name = Loc.T(Short(b.name));
-            UiKit.Text(new Rect(r.x + 16 * s, r.y + 25 * s, r.width - 32 * s, 22 * s), name, UiKit.St(15, TextAnchor.MiddleLeft, true), txt, !on);
-            UiKit.Text(new Rect(r.x + 16 * s, r.y + 48 * s, r.width - 32 * s, 26 * s), Loc.T(b.desc), UiKit.St(9, TextAnchor.UpperLeft, false, true), sub, false);
-            // 1/2/3 小角标
-            UiKit.Text(new Rect(r.xMax - 22 * s, r.yMax - 18 * s, 14 * s, 14 * s), (i + 1).ToString(), UiKit.St(8, TextAnchor.MiddleCenter, true), on ? new Color(0.4f, 0.38f, 0.42f) : new Color(1f, 1f, 1f, 0.3f * fade), false);
-            GUI.matrix = m0;
+            var b=opts[i];
+            bool on=i==sel;
+            var r=CardRect(i,s);
+            r.x+=(1-Ease((t-i*.045f)/.21f))*Screen.width;
+            var highlight=b.ai>=0?col:Buffs.GroupColor[(int)b.group];
+            Color ink=on?InkC:PaperC;
+            if(on) UiKit.Fill(new Rect(r.x+4*s,r.y+4*s,r.width,r.height),highlight);
+            UiKit.Fill(r,on?Color.Lerp(PaperC,highlight,picking ? .28f : 0):new Color(.104f,.1f,.14f));
+            float rail=Mathf.Min(58*s,r.width*.16f);
+            UiKit.Text(new Rect(r.x,r.y,rail,r.height), (i+1).ToString("00"),UiKit.St(20,TextAnchor.MiddleCenter,true),on?InkC:highlight,false);
+            UiKit.Fill(new Rect(r.x+rail,r.y+14*s,s,58*s),new Color(ink.r,ink.g,ink.b,.21f));
+            float left=r.x+rail+14*s, width=r.xMax-left-12*s;
+            var tag=Loc.T(b.ai>=0?b.slot:Buffs.GroupName[(int)b.group]);
+            UiKit.Text(new Rect(left,r.y+8*s,width,14*s),tag,UiKit.St(9,TextAnchor.MiddleLeft,true),on?InkC:highlight,false);
+            int n=p!=null?p.N(b.id):0;
+            UiKit.Text(new Rect(left,r.y+8*s,width,14*s),n==0?Loc.T("NEW"):$"Lv {n} → {n+1}",UiKit.St(9,TextAnchor.MiddleRight,true),ink,false);
+            UiKit.Text(new Rect(left,r.y+22*s,width,24*s),Loc.T(Short(b.name)),UiKit.St(16,TextAnchor.MiddleLeft,true),ink,false);
+            string desc=Loc.T(b.desc);
+            var style=UiKit.St(10.5f,TextAnchor.UpperLeft,false,true);
+            if(style.CalcHeight(new GUIContent(desc),width)>33*s) style=UiKit.St(9,TextAnchor.UpperLeft,false,true);
+            UiKit.Text(new Rect(left,r.y+49*s,width,34*s),desc,style,on?new Color(.16f,.14f,.2f):new Color(.8f,.78f,.84f),false);
         }
-
         static string Short(string name)
         {
             int c = name.IndexOf(": ", StringComparison.Ordinal);

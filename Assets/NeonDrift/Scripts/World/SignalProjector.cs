@@ -31,9 +31,12 @@ namespace NeonDrift
             if (!room.TryGetComponent<SignalProjector>(out var device))
             {
                 device=room.gameObject.AddComponent<SignalProjector>();
-                var pos=room.Center+Vector2.up*.48f;
+                var pos=room.Center+Vector2.up*.68f;
+                var chassis=Props.Find("interiors","emitter");
+                if(chassis!=null)
+                    Sprites.Make(room.transform,"Relay base",chassis.sprite,Color.white,-29801,pos-Vector2.up*1.48f);
                 device.baseRing=Sprites.Make(room.transform,"Emitter",Sprites.Box(2,2),Color.white,-29800,pos);
-                device.baseRing.transform.localScale=new Vector3(88,33,1);
+                device.baseRing.transform.localScale=new Vector3(65,27,1);
                 device.baseRing.sharedMaterial=device.Layer(sh,1,pick.LabelColor);
                 device.figure=Sprites.Make(room.transform,"Projection",Sprites.Box(2,2),Color.white,Iso.Order(pos.y),pos+Vector2.up*2.7f);
                 device.figure.transform.localScale=new Vector3(86,86,1);
@@ -79,7 +82,11 @@ namespace NeonDrift
                 baseRing.sharedMaterial.SetColor(tint,closest.LabelColor);
             }
             age+=Time.deltaTime;
-            figure.transform.position=baseRing.transform.position+Vector3.up*(2.7f+.055f*Mathf.Sin(age*2));
+            float t=Time.time;
+            float slip=Mathf.Pow(Mathf.Max(0,Mathf.Sin(t*2.7f)*Mathf.Cos(t*.83f)),5);
+            float lean=(Mathf.PerlinNoise(t*1.3f,ai+1)-.5f)*4f+slip*Mathf.Sin(t*52)*3f;
+            figure.transform.localRotation=Quaternion.Euler(0,0,lean);
+            figure.transform.position=baseRing.transform.position+new Vector3(-lean*.05f,2.88f+.08f*Mathf.Sin(t*2),0);
             figure.sharedMaterial.SetFloat(sync,Mathf.Clamp01(age*3.5f));
             foreach(var input in inputs)
                 if(input!=null) input.GetComponent<SpriteRenderer>().sharedMaterial.SetFloat(sync,input==active?1:.6f);
@@ -90,7 +97,7 @@ namespace NeonDrift
             if(active==null || DialogueScene.Blocking || ChoiceMenu.Blocking || age<.2f) return;
             float s=UiKit.S;
             Color color=Protocols.AiColor[ai];
-            var point=cam.WorldToScreenPoint(figure.transform.position);
+            var point=cam.WorldToScreenPoint(baseRing.transform.position+Vector3.up*2.88f);
             float unit=cam.pixelHeight/(2*cam.orthographicSize);
             float x=Mathf.Max(8*s,point.x-unit*2.9f-181*s);
             var box=new Rect(x,Screen.height-point.y-32*s,181*s,66*s);
