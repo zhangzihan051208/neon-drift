@@ -52,6 +52,27 @@ namespace NeonDrift
                              : !indoors && Step == ForkAt ? new[] { RoomKind.Combat, RoomKind.Shop, RoomKind.Event, RoomKind.Signal }
                              : new[] { RoomKind.Combat };
             Current = RoomDirector.Build(transform, Step, last, 0, 0, size.x, size.y, Side.None, 0, Side.None, 0, player, rng, kind, exits);
+            PumpGround = null;
+            if (Step == Part1Rooms && kind != RoomKind.Boss) StartCoroutine(PreparePumpGround());
+        }
+
+        // 随 World 生命周期保留一份原尺寸的地面像素。重开时 World 销毁，协程也随之终止。
+        internal BossDressing.GroundPixels PumpGround;
+
+        void OnDestroy() => PumpGround = null;
+
+        System.Collections.IEnumerator PreparePumpGround()
+        {
+            yield return null;  // 先让上一间的延迟销毁完成，分配仍在进入第四间的淡黑期
+            if (Step != Part1Rooms) yield break;
+            // 与 GenerateBoss 的后墙延伸一致。消费时会核对实际尺寸和边界。
+            PumpGround = new BossDressing.GroundPixels(0, 0, BossSize.x, BossSize.y, 6, 2);
+            while (true)
+            {
+                yield return null;
+                if (Step != Part1Rooms || PumpGround == null || Current == null) yield break;
+                if (PumpGround.Slice(Current.Cleared ? 1.8 : 0.75)) yield break;
+            }
         }
     }
 }

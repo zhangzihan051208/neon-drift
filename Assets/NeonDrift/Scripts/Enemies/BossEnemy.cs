@@ -26,6 +26,10 @@ namespace NeonDrift
 
         public bool Phase2 { get; private set; }
         public bool IsStunned => st == St.Stunned;
+        // 水面提示只跟已起手的二阶段踩踏同步，打断或转招就撤掉。
+        internal bool WarningWater => Phase2 && st == St.StompWind;
+        // 直接读踩踏物理帧的进度。停顿、减速与中断时水面和声音不会各走各的时钟。
+        internal float WaterWindAge => WarningWater ? Mathf.Max(0f, .9f * Slow - t) : -1f;
         public float HpFrac => hp != null ? Mathf.Clamp01(hp.hp / hp.max) : 0f;
 
         public const float StompRadius = 3.2f;

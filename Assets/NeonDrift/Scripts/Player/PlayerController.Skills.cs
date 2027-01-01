@@ -50,15 +50,107 @@ namespace NeonDrift
             CastSkill(w);
         }
 
+        float nextLungeGhostAt = -1f;
+        Vector2 lastLungeGhostPos;
+
         /// <summary>每帧：突进时留残影。</summary>
         void TickSkills()
         {
-            if (lungeT <= 0f || jumping) return;                    // 跳跃不留残影
+            if (lungeT <= 0f || jumping) { nextLungeGhostAt = -1f; return; }
+            // ghostT 还决定普通闪移何时留下电痕或火墙，保留原来的读写顺序。
             ghostT -= Time.deltaTime;
             if (ghostT > 0f) return;
             ghostT = 0.03f;
+
+            // 非闪移时 ghostT 每帧归零。武器残影独立记录下一次绘制时间，顿帧或撞墙时不叠印。
+            Vector2 pos = transform.position;
+            if (nextLungeGhostAt >= 0f &&
+                (Time.time < nextLungeGhostAt || (pos - lastLungeGhostPos).sqrMagnitude < 0.8f * 0.8f)) return;
+            nextLungeGhostAt = Time.time + ghostT;
+            lastLungeGhostPos = pos;
             var grp = GetComponent<UnityEngine.Rendering.SortingGroup>();
-            Effects.Afterimage(body, new Color(0.62f, 0.5f, 0.55f, 0.45f), grp != null ? grp.sortingOrder - 60 : int.MinValue);
+            LeaveLungeGhost(grp != null ? grp.sortingOrder - 60 : body.sortingOrder - 1);
+        }
+
+        // 直线突进中越新的印迹越近。只保留三帧，复用最远的一道，避免叠成一排实心人物。
+        readonly (SpriteRenderer sr, float born)[] lungeGhosts = new (SpriteRenderer, float)[3];
+        readonly Dictionary<Sprite, Sprite> lungeMasks = new Dictionary<Sprite, Sprite>();
+
+        Sprite LungeMask(Sprite frame)
+        {
+            if (lungeMasks.TryGetValue(frame, out var mask)) return mask;
+            // ZeroVisual 保留了 PNG 的 CPU 像素。解码后未必是 RGBA32，其他格式只转换动作条里的当前一格。
+            var source = frame.texture;
+            if (!source.isReadable) return frame;
+            var rect = frame.rect;
+            int w = (int)rect.width, h = (int)rect.height;
+            int x0 = (int)rect.x, y0 = (int)rect.y, stride = source.width;
+            Color[] pixels = source.format == TextureFormat.RGBA32 ? null : source.GetPixels(x0, y0, w, h);
+            var input = pixels == null ? source.GetPixelData<Color32>(0) : default;
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            var output = tex.GetPixelData<Color32>(0);
+            for (int y = 0; y < h; ++y)
+            {
+                int row = (y0 + y) * stride + x0;
+                for (int x = 0; x < w; ++x)
+                {
+                    int i = y * w + x;
+                    Color32 c = pixels == null ? input[row + x] : (Color32)pixels[i];
+                    // 抬起深色衣料的亮度，保留衣褶、头发和手套的明暗差别。透明度仍取原像素。
+                    byte light = (byte)(152 + Mathf.Min(99, (c.r + 2 * c.g + c.b) / 5));
+                    output[i] = new Color32(light, light, light, c.a);
+                }
+            }
+            // 只提亮剪影内一像素，勾出肩、臂和双腿，人物外不加描边也不增加透明度。
+            for (int i = w + 1; i < w * (h - 1) - 1; ++i)
+            {
+                byte alpha = output[i].a;
+                if (alpha < 64 || i % w == 0 || i % w == w - 1) continue;
+                if (output[i-1].a < 64 || output[i+1].a < 64 || output[i-w].a < 64 || output[i+w].a < 64)
+                    output[i] = new Color32(255, 255, 255, alpha);
+            }
+            tex.Apply(false, true);
+            mask = Sprite.Create(tex, new Rect(0, 0, w, h), new Vector2(frame.pivot.x / w, frame.pivot.y / h),
+                frame.pixelsPerUnit, 0, SpriteMeshType.FullRect);
+            lungeMasks.Add(frame, mask);
+            return mask;
+        }
+
+        void LeaveLungeGhost(int order)
+        {
+            if (!body.sprite) return;
+            var sr = lungeGhosts[2].sr;
+            if (!sr) sr = Sprites.Make(null, "Afterimage", null, Color.clear, order, body.transform.position);
+            sr.sprite = LungeMask(body.sprite);
+            sr.transform.position = body.transform.position;
+            sr.transform.localScale = body.transform.lossyScale;
+            sr.flipX = body.flipX;
+            sr.flipY = body.flipY;
+            sr.sortingOrder = order;
+            sr.enabled = true;
+            lungeGhosts[2] = lungeGhosts[1];
+            lungeGhosts[1] = lungeGhosts[0];
+            lungeGhosts[0] = (sr, Time.unscaledTime);
+        }
+
+        void LateUpdate()
+        {
+            // 命中停顿不延长残影。近、中、远依次从 45%、30%、15% 开始，最后 60 毫秒消隐。
+            for (int i = 0; i < lungeGhosts.Length; ++i)
+            {
+                var (sr, born) = lungeGhosts[i];
+                if (!sr || !sr.enabled) continue;
+                float age = Time.unscaledTime - born;
+                if (age >= 0.18f) { sr.enabled = false; continue; }
+                float alpha = (0.45f - i * 0.15f) * Mathf.Clamp01((0.18f - age) / 0.06f);
+                sr.color = new Color(0.06f, 0.90f, 1f, alpha);
+            }
+        }
+
+        void OnDestroy()
+        {
+            foreach (var ghost in lungeGhosts) if (ghost.sr) Destroy(ghost.sr.gameObject);
+            foreach (var mask in lungeMasks.Values) { Destroy(mask.texture); Destroy(mask); }
         }
 
         /// <summary>FixedUpdate 里调：突进中返回 true（这一帧的移动由突进接管）。</summary>

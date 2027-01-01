@@ -69,6 +69,16 @@ namespace NeonDrift
             if (cam != null) Pops(cam, s);
 
             if (Fade > 0.001f) UiKit.Fill(new Rect(0, 0, Screen.width, Screen.height), new Color(0f, 0f, 0f, Mathf.Clamp01(Fade)));
+            if (root.FadingToBoss)
+            {
+                const string key = "Heading to Pump Station No. 4";
+                string heading = T(key);
+                // 旧语言包只有地名，仍沿用其中的泵站译名。
+                if (Loc.Lang == "zh" && heading == key) heading = "前往 " + T("Pump Station No. 4");
+                var line = new Rect(0f, Screen.height - 140 * s, Screen.width, 40 * s);
+                UiKit.Text(line, heading, UiKit.St(12, TextAnchor.MiddleCenter, true), UiKit.Ink);
+                return;
+            }
             if (msgT > 0f && !string.IsNullOrEmpty(msg)) CenterMessage(s);
             if (spkT > 0f) SpeakerPanel(s);
         }
@@ -80,9 +90,12 @@ namespace NeonDrift
         {
             int hpN = Mathf.CeilToInt(p.Hp.max);
             float cw = 13 * s, gap = 2 * s;
-            float w = Mathf.Max(208 * s, 20 * s + hpN * (cw + gap) + 10 * s + p.MaxArmor * 11 * s + 16 * s);
+            float ramEnd = 96 + 11 * (p.Hacker != null ? p.Hacker.MaxRam : 0);
+            float w = Mathf.Max((ramEnd + 88) * s, 20 * s + hpN * (cw + gap) + 10 * s + p.MaxArmor * 11 * s + 16 * s);
             var r = new Rect(10 * s, 10 * s, w, 58 * s);
-            UiKit.Fill(r, new Color(.028f,.023f,.047f,.76f));
+            bool danger = p.Hp.hp <= Mathf.Max(1f, hpN * .3f);
+            var border = danger ? UiKit.Hp : new Color(.53f,.72f,.8f,.55f);
+            UiKit.Panel(r, border, new Color(.023f,.038f,.064f,.88f));
             float x = r.x + 10 * s, y = r.y + 8 * s;
 
             // 生命 + 护甲（护甲正在恢复的那格按进度填）
@@ -107,7 +120,7 @@ namespace NeonDrift
                 UiKit.Text(new Rect(x + 72 * s, y - 3 * s, 30 * s, 12 * s), "RAM", UiKit.St(8, TextAnchor.MiddleLeft, true), Hacker.HackCol);
                 UiKit.Cells(x + 96 * s, y - 1 * s, hk.MaxRam, hk.Ram, 9 * s, 7 * s, 2 * s, Hacker.HackCol, new Color(0.22f, 0.06f, 0.15f, 0.9f));
             }
-            UiKit.Text(new Rect(r.xMax - 90 * s, y - 6 * s, 80 * s, 16 * s), "₡ " + p.credits, UiKit.St(11, TextAnchor.MiddleRight, true), Loot.CreditCol);
+            UiKit.Text(new Rect(r.xMax - 73 * s, y - 6 * s, 63 * s, 16 * s), "₡ " + p.credits, UiKit.St(11, TextAnchor.MiddleRight, true), Loot.CreditCol);
         }
 
         // ---------------------------------------------------------------- 右上：房间、增益
@@ -118,14 +131,27 @@ namespace NeonDrift
             if (room != null)
             {
                 string kind = room.Kind == RoomKind.Shop ? "Black Market" : room.Kind == RoomKind.Event ? "Event" : room.Kind == RoomKind.Signal ? "Ghost Channel" : room.Kind == RoomKind.Boss ? "Pump Station No. 4" : "Combat";
-                var r = new Rect(right - 197 * s, y, 197 * s, 38 * s);
-                UiKit.Fill(r, new Color(.028f,.023f,.047f,.76f));
+                var r = new Rect(right - 222 * s, y, 222 * s, 47 * s);
+                var edge = room.Cleared ? new Color(.41f,.93f,.81f) : UiKit.Amber;
+                UiKit.Panel(r, new Color(edge.r, edge.g, edge.b, .58f), new Color(.023f,.038f,.064f,.88f));
                 UiKit.Text(new Rect(r.x + 10 * s, r.y + 3 * s, r.width - 20 * s, 16 * s), T("FLOODED DISTRICT"), UiKit.St(11, TextAnchor.MiddleLeft, true), UiKit.Amber);
                 UiKit.Text(new Rect(r.x + 10 * s, r.y + 3 * s, r.width - 20 * s, 16 * s), (room.Kind == RoomKind.Boss ? T("BOSS") : Loc.T("ROOM {0}/{1}", room.Index, WorldBuilder.Part1Rooms)), UiKit.St(9, TextAnchor.MiddleRight), UiKit.Ink);
                 string state = room.Cleared ? T("CLEARED") : room.Kind == RoomKind.Boss ? T("DRAIN KING")
+                             : room.WaveCount <= 0 || room.Wave <= 0 ? ""
                              : Loc.T("WAVE {0}/{1}", room.Wave, room.WaveCount) + "  ·  " + Loc.T("{0} LEFT", room.Alive);
                 UiKit.Text(new Rect(r.x + 10 * s, r.y + 19 * s, r.width - 20 * s, 14 * s), T(kind), UiKit.St(9), UiKit.Ink);
-                UiKit.Text(new Rect(r.x + 10 * s, r.y + 19 * s, r.width - 20 * s, 14 * s), state, UiKit.St(9, TextAnchor.MiddleRight, true), room.Cleared ? UiKit.Amber : UiKit.Ink);
+                UiKit.Text(new Rect(r.x + 10 * s, r.y + 19 * s, r.width - 20 * s, 14 * s), state, UiKit.St(9, TextAnchor.MiddleRight, true), room.Cleared ? edge : UiKit.Ink);
+                // 右上进度代表街区路线，波次仍用文字表示。最后一格留给泵站。
+                int steps = WorldBuilder.Part1Rooms + 1;
+                int at = room.Kind == RoomKind.Boss ? steps : Mathf.Clamp(room.Index, 1, steps - 1);
+                float unit = (r.width - 17 * s) / steps;
+                for (int j = 1; j <= steps; j++)
+                {
+                    bool here = j == at;
+                    var tint = j < at ? new Color(.45f,.68f,.70f) : here ? edge : new Color(.24f,.27f,.32f);
+                    UiKit.Fill(new Rect(r.x + 10*s + (j-1)*unit, r.y + (here ? 36 : 37)*s,
+                        unit - 3*s, (here ? 4 : 2)*s), tint);
+                }
                 y = r.yMax + 6 * s;
             }
 
@@ -158,8 +184,14 @@ namespace NeonDrift
             var color=w.signature?Weapons.SignatureCol:Weapons.RarityColor[(int)w.rarity];
             float x=16*s, y=Screen.height-97*s;
             var disk=new Rect(x,y,66*s,66*s);
+            int rounds = melee ? 0 : p.Ammo(w);
+            int capacity = melee ? 1 : Mathf.Max(1,p.MagSize(w));
+            bool low = !melee && rounds <= Mathf.Max(1, capacity / 4);
+            var loadColor = rounds <= 0 ? UiKit.Hp : low ? UiKit.Amber : color;
+            UiKit.Panel(new Rect(x+32*s,y+1*s,176*s,66*s),new Color(color.r,color.g,color.b,.50f),
+                new Color(.02f,.033f,.054f,.83f),false);
             var old=GUI.color;
-            GUI.color=p.Reloading?Reload:color;
+            GUI.color=p.Reloading?Reload:melee?color:loadColor;
             GUI.DrawTexture(disk,Dial(true));
             GUI.color=Color.white;
             GUI.DrawTexture(disk,Dial(false));
@@ -173,12 +205,19 @@ namespace NeonDrift
             }
             GUI.color=old;
             float tx=x+73*s;
-            UiKit.Text(new Rect(tx,y+5*s,165*s,15*s),T(w.name),UiKit.St(10,TextAnchor.MiddleLeft,true),Color.white);
-            string count=melee?T(Weapons.ReachName(w.reach)):p.Ammo(w).ToString();
+            string weaponName=T(w.name);
+            var weaponStyle=UiKit.FitLine(weaponName,125*s,10,8);
+            UiKit.Text(new Rect(tx,y+5*s,125*s,15*s),weaponName,weaponStyle,Color.white);
+            string count=melee?T(Weapons.ReachName(w.reach)):rounds.ToString();
             var big=UiKit.St(melee?12:19,TextAnchor.MiddleLeft,true);
-            UiKit.Text(new Rect(tx,y+19*s,150*s,23*s),count,big,!melee && p.Ammo(w)==0?UiKit.Hp:Color.white);
+            UiKit.Text(new Rect(tx,y+19*s,150*s,23*s),count,big,low?loadColor:Color.white);
             if(!melee)
             {
+                // 和换弹进度共用一条轨道，低弹量时用琥珀色提示，空仓转红。
+                float fraction = p.Reloading ? p.ReloadProgress : rounds/(float)capacity;
+                UiKit.Bar(new Rect(tx,y+41*s,124*s,2*s), fraction, p.Reloading ? Reload : loadColor, false);
+                if(rounds==0 && !p.Reloading)
+                    UiKit.Fill(new Rect(tx,y+41*s,124*s,2*s),new Color(.83f,.11f,.18f,.76f));
                 string reserve=w.thrown?"":$"   +{p.Reserve(w)}";
                 UiKit.Text(new Rect(tx+UiKit.Width(count,big)+4*s,y+23*s,110*s,19*s),"/ "+p.MagSize(w)+reserve,UiKit.St(10),UiKit.Ink);
             }
@@ -188,7 +227,8 @@ namespace NeonDrift
                 float ready=p.SkillReady01(w);
                 var tone=ready>=1?UiKit.Amber:UiKit.Ink;
                 string detail=ready>=1?"":$"  {p.SkillLeft(w):0.0}s";
-                UiKit.Text(new Rect(tx,y+43*s,160*s,14*s),(UiKit.Pad?"RB  ":"C  ")+T(skill.name)+detail,UiKit.St(9),tone);
+                string skillText=(UiKit.Pad?"RB  ":"C  ")+T(skill.name)+detail;
+                UiKit.Text(new Rect(tx,y+44*s,125*s,14*s),skillText,UiKit.FitLine(skillText,125*s,9,7,false),tone);
                 UiKit.Bar(new Rect(tx,y+58*s,54*s,2*s),ready,tone,false);
             }
             string swap=UiKit.Pad?"Y":"Q";

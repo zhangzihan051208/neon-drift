@@ -42,9 +42,22 @@ namespace NeonDrift
             gameObject.AddComponent<LoadingScreen>();             // 开机加载画面盖在开始页面上，音乐和音效读完再淡出
         }
 
+        // 由本局持有预读，旧场景的工作线程不会写进下一局。
+        internal BossPngBuffer BossPngs { get; private set; }
+
+        internal void DropBossPngs()
+        {
+            BossPngs?.Cancel();
+            BossPngs = null;
+        }
+
+        void OnDisable() => DropBossPngs();
+
         public void StartRun()
         {
+            DropBossPngs();
             if (climbCo != null) { StopCoroutine(climbCo); climbCo = null; }
+            FadingToBoss = false;
             GreyboxHUD.Fade = 0f;
             if (World != null) Destroy(World.gameObject);
             if (Player != null) Destroy(Player.gameObject);
@@ -71,6 +84,11 @@ namespace NeonDrift
         {
             Room = room;
             RoomIndex = room.Index;
+            if (room.Kind != RoomKind.Boss)
+            {
+                if (RoomIndex == WorldBuilder.Part1Rooms) BossPngs ??= EnemySprite.PrefetchBoss();
+                else DropBossPngs();
+            }
             Player?.OnRoomStart();
             if (room.Kind == RoomKind.Shop) GreyboxHUD.Message("Old Ghost's black market: walk up to an item and press E to buy", 3f);
             else if (room.Kind == RoomKind.Event) GreyboxHUD.Message($"Event: {room.EventName}", 2.5f);
@@ -84,6 +102,7 @@ namespace NeonDrift
 
         public void OnPlayerDied()
         {
+            DropBossPngs();
             Deaths++;
             GreyboxHUD.Message($"You died (death #{Deaths}). Press R to restart at the clinic", 999f);
         }
@@ -98,6 +117,8 @@ namespace NeonDrift
         // ---------------------------------------------------------------- 爬梯子转场
         Coroutine climbCo;
         public bool Climbing => climbCo != null;
+        // 只在前往泵站的淡黑段提示。进第四间回亮时也在爬梯，不能只看房间编号。
+        public bool FadingToBoss { get; private set; }
 
         public void Climb(Ladder l)
         {
@@ -125,6 +146,7 @@ namespace NeonDrift
             // 往上爬，画面渐黑
             Vector2 travel = l.IsDoor ? new Vector2(1f, 0.5f) : Vector2.up * 2.4f;
             p.ClimbMove = travel.normalized;
+            FadingToBoss = l.target == RoomKind.Boss;
             for (float t = 0f; t < 0.6f; t += Time.deltaTime)
             {
                 p.transform.position = l.Foot + travel * (t / 0.6f);
@@ -136,19 +158,25 @@ namespace NeonDrift
             World.Next(l.target);
             PlaceInRoom();
             yield return new WaitForSeconds(0.15f);
+            // Keep the destination visible across both room creation and the boss's first frame.
             p.Frozen = false;
             rb.simulated = true;
             for (float t = 0f; t < 0.4f; t += Time.deltaTime)
             {
                 GreyboxHUD.Fade = 1f - t / 0.4f;
+                if (GreyboxHUD.Fade < 0.84f) FadingToBoss = false;
                 yield return null;
             }
             GreyboxHUD.Fade = 0f;
+            FadingToBoss = false;
             climbCo = null;
         }
 
         void Update()
         {
+            // 商店、事件与协议选择界面也能利用上一间的帧。进泵站后只由 LoadSet 接管。
+            if (BossPngs != null && RoomIndex == WorldBuilder.Part1Rooms)
+                BossPngs.DecodeFrame(Room && Room.Cleared ? 2 : 1);
             if (Menus.Blocking) return;                           // 菜单开着：不交互、不重开
             Interactable.Tick(Player);
             var kb = Keyboard.current;

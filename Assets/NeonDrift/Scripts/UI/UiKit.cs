@@ -65,6 +65,15 @@ namespace NeonDrift
             st.normal.textColor = o;
         }
 
+        /// <summary>按译文实际宽度缩放标题，复用字号缓存，不修改共用样式。</summary>
+        public static GUIStyle FitLine(string text, float width, float size, float min, bool bold = true)
+        {
+            var st = St(size, TextAnchor.MiddleLeft, bold);
+            float measured = Width(text, st);
+            if (measured <= width || measured <= 0f) return st;
+            return St(Mathf.Max(min, size * width / measured - .5f / S), TextAnchor.MiddleLeft, bold);
+        }
+
         public static float Width(string t, GUIStyle st) => st.CalcSize(new GUIContent(t)).x;
 
         // ---------------------------------------------------------------- 色块、面板

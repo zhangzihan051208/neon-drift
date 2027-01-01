@@ -191,6 +191,30 @@ namespace NeonDrift
         SpriteRenderer sr;
         Vector3 baseScale; float baseAlpha;
 
+        // 暗街里让零的黑靴有个参照。只在接地影后半留一小块斜向冷光，脚心仍贴地。
+        static Sprite streetFoot;
+        PlayerController hero;
+        Enemy enemy;
+        SpriteRenderer roadShade;
+        static Sprite StreetFoot()
+        {
+            if (streetFoot) return streetFoot;
+            var tex = new Texture2D(64, 32, TextureFormat.RGBA32, false)
+                { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
+            var px = sprite.texture.GetPixels32();
+            for (int y = 16; y < 32; y++)
+            for (int x = 0; x < 64; x++)
+            {
+                float dx = (x - 26f) / 25f, dy = (y - 23f + dx * 3f) / 5.5f;
+                float k = Mathf.Clamp01(1f - dx * dx - dy * dy);
+                if (k > 0) px[y * 64 + x] = Color32.Lerp(px[y * 64 + x],
+                    new Color32(81, 117, 144, 164), k * k * (3f - 2f * k));
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false);
+            return streetFoot = Sprite.Create(tex, new Rect(0, 0, 64, 32), new Vector2(0.5f, 0.5f), Sprites.PPU, 0, SpriteMeshType.FullRect);
+        }
+
         public static void Attach(Transform target, float width, float alpha = 0.55f)
         {
             if (sprite == null)
@@ -211,6 +235,7 @@ namespace NeonDrift
             var go = new GameObject("GroundShadow");
             var gs = go.AddComponent<GroundShadow>();
             gs.target = target;
+            target.TryGetComponent<PlayerController>(out gs.hero);
             gs.sr = go.AddComponent<SpriteRenderer>();
             gs.sr.sprite = sprite;
             gs.sr.sharedMaterial = Sprites.Unlit;
@@ -219,18 +244,44 @@ namespace NeonDrift
             go.transform.localScale = gs.baseScale = new Vector3(width / 2f, width / 2f, 1f);
             gs.baseAlpha = alpha;
             go.transform.position = target.position;
+
+            // 街区敌人脚后的一小片路面。与脚影共用柔边图，位于湿灯光和倒影下方。
+            if (target.TryGetComponent<Enemy>(out var e) && !(e is BossEnemy))
+            {
+                var game = GameRoot.I;
+                var room = game && game.World ? game.World.Current : null;
+                if (!room || room.Kind != RoomKind.Combat) return;
+                gs.enemy = e;
+                // 抵消体型，宽 1.92、高 0.88，中心在脚后 0.34。换回格坐标，最远处仍在一格内。
+                float inv = 1f / gs.baseScale.x;
+                gs.roadShade = Sprites.Make(go.transform, "EnemyRoadShade", sprite,
+                    new Color(0f, 0f, 0f, .62f), -29975, Vector2.up * (.26f * inv));
+                gs.roadShade.transform.localScale = new Vector3(.96f * inv, .88f * inv, 1f);
+            }
         }
 
         void LateUpdate()
         {
             if (target == null) { Destroy(gameObject); return; }
             transform.position = target.position + Vector3.up * 0.08f;
+            // 像素角色会隐藏旧的 Body 方块，不能靠它决定这片路面是否可见。
+            if (roadShade) roadShade.enabled = enemy && enemy.isActiveAndEnabled && !enemy.Allied && enemy.Hp && !enemy.Hp.IsDead;
             var body = target.GetComponentInChildren<SpriteRenderer>();
             sr.enabled = target.gameObject.activeInHierarchy && body != null && body.enabled;
             var lift = target.GetComponent<JumpLift>();                                     // 跳起来：影子留在地上，越高越小越淡
             float k = lift != null ? Mathf.Clamp01(lift.Height / 1.6f) : 0f;
             transform.localScale = baseScale * (1f - 0.35f * k);
-            sr.color = new Color(0f, 0f, 0f, baseAlpha * (1f - 0.4f * k));
+            float tint = 0f;
+            if (hero)
+            {
+                var game = GameRoot.I;
+                var room = game && game.World ? game.World.Current : null;
+                bool street = room && room.Kind == RoomKind.Combat && !hero.IsDead;
+                var contact = street ? StreetFoot() : sprite;
+                if (sr.sprite != contact) sr.sprite = contact;
+                if (street) tint = 1f;
+            }
+            sr.color = new Color(tint, tint, tint, baseAlpha * (1f - 0.4f * k));
         }
     }
 

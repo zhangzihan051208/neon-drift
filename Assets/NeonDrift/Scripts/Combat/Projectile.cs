@@ -62,22 +62,27 @@ namespace NeonDrift
             p.team = team; p.dir = dir.normalized; p.speed = speed; p.damage = damage;
             p.bounces = bounces; p.color = color; p.radius = radius; p.life = p.maxLife = life;
             p.kind = kind; p.pierce = pierce; p.explode = explode; p.explodeDamage = explodeDamage;
-            p.frames = PixelFx.Bullet(kind);
+            // 只替换街区敌弹的画法。策反、刀反和泵站水弹仍用发射者的颜色和原帧。
+            bool incoming = team == Team.Enemy && kind == "pistol" && GameRoot.I != null
+                && GameRoot.I.Room != null && GameRoot.I.Room.Kind == RoomKind.Combat;
+            p.frames = incoming ? PixelFx.StreetShot() : PixelFx.Bullet(kind);
             p.sr = go.AddComponent<SpriteRenderer>();
             p.sr.sprite = p.frames[0];
-            p.sr.sharedMaterial = Glow.Mat();              // 子弹自己发光
-            p.sr.color = color;
-            p.sr.sortingOrder = 5000;
+            p.sr.sharedMaterial = incoming ? Sprites.Unlit : Glow.Mat();
+            p.sr.color = incoming ? Color.white : color;
+            // 弹道扫过积水时照亮地面。限制同屏动态光数，霰弹齐射仍保留全部弹丸和拖尾。
+            if (all.Count < 20) Atmosphere.Lamp(go.transform, pos, color, 1.87f, 1.24f);
+            p.sr.sortingOrder = incoming ? 5001 : 5000;    // 交叉时来弹盖在己方曳光上
             go.transform.right = p.dir;
             p.visScale = IsThrownKind(kind) ? 1f : VisualScale;
             go.transform.localScale = new Vector3(p.visScale, p.visScale, 1f);
             if (trailPx > 0f)
             {
                 var tr = go.AddComponent<TrailRenderer>(); // 很短很细的光尾
-                tr.time = kind == "sniper" ? 0.09f : 0.035f;
+                tr.time = incoming ? 0.052f : kind == "sniper" ? 0.10f : 0.071f;
                 tr.startWidth = trailPx * p.visScale / Sprites.PPU; tr.endWidth = 0f;
                 tr.sharedMaterial = Glow.MeshMat();
-                var tc = color; tc.a = 0.5f;
+                var tc = color; tc.a = incoming ? 0.32f : 0.5f;
                 tr.startColor = tc; tr.endColor = new Color(color.r, color.g, color.b, 0f);
                 tr.sortingOrder = 4999;
                 tr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -188,7 +193,8 @@ namespace NeonDrift
                             if (!isCrit) HitFeel.SkillHitMark(hit.point, color);
                             HitFeel.SkillLanded(hit.point, dir, 1, kind == "sniper" || kind == "rail" || kind == "slug" || kind == "javelin" ? 0.7f : 0.3f);
                         }
-                        else if (team == Team.Player) HitFeel.BulletHit(kind, dir);                // 震屏；重武器加停顿和镜头顶
+                        else if (team == Team.Player && weapon != null && he != null)
+                            HitFeel.BulletHit(kind, dir);                                     // 倒戈炮台也用 Player 阵营，别让它或场景泵触发玩家命中停顿
                     }
                     if (pierce > 0) { pierce--; hitOnce.Add(h); continue; }               // 穿透：继续飞
                     Finish(hit.point - dir * 0.2f, false);

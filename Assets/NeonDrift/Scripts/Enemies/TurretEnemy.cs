@@ -73,10 +73,15 @@ namespace NeonDrift
                 for (int y = headFrom; y <= top; y++) for (int x = 0; x < w; x++) if (px[y * w + x].a > 0) { hx += x; hy += y; hn++; }
                 var head = hn > 0 ? new Vector2((float)(hx / hn) - cx, (float)(hy / hn) - bottom) / ppu : new Vector2(0f, 1f);
 
+                // 普通帧与闪白沿用原图。预警帧从同一份未染色像素生成，不叠加两次边光。
+                var cue = new Texture2D(w, h, TextureFormat.RGBA32, false);
+                cue.SetPixels32(px);
+                EnemySprite.StreetRim(cue, w, gold: true);
+                EnemySprite.StreetRim(src, w, px);
                 frames[i] = new Frame
                 {
                     normal = Make(src, pivot, ppu),
-                    warn = Make(Tint(px, w, h, new Color32(255, 210, 63, 255), 0.45f), pivot, ppu),
+                    warn = Make(cue, pivot, ppu),
                     flash = Make(Tint(px, w, h, new Color32(255, 255, 255, 255), 0.2f), pivot, ppu),     // 挨打：很淡地闪一下白
                     head = head,
                 };

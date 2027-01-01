@@ -91,7 +91,7 @@ namespace NeonDrift
         }
 
         /// <summary>把一栋房子立在墙线后面。front 是房子正面最靠前的那个角（格子坐标）。</summary>
-        public static void Place(Transform parent, Entry e, Vector2 frontTile, bool flip, System.Random rng)
+        public static void Place(Transform parent, Entry e, Vector2 frontTile, bool flip, System.Random rng, bool combat = false)
         {
             var go = new GameObject("House_" + e.sprite.name);
             go.transform.SetParent(parent, true);
@@ -105,6 +105,7 @@ namespace NeonDrift
             sr.flipX = flip;
             sr.sharedMaterial = Sprites.Unlit;          // 图里已经画好了夜景的光
             float v = 0.85f + (float)rng.NextDouble() * 0.15f;
+            if (combat) v *= 0.86f;                     // 墙面与随风局部一起后退，原发光层不动
             sr.color = new Color(v, v, v * 1.02f, 1f);
             sr.sortingOrder = BackLayer + Iso.Order(p.y) + 3;     // 房子永远在角色后面
             var occ = go.AddComponent<Occluder>();               // 角色走到房子后面时房子变半透明
@@ -129,6 +130,7 @@ namespace NeonDrift
                     sg.transform.localPosition = new Vector3(flip ? -off.x : off.x, off.y, 0f);
                     sg.sprite = flip ? s.right : s.left;
                     sg.sharedMaterial = Sprites.Unlit;
+                    if (combat) sg.color = new Color(0.93f, 0.93f, 0.95f, 1f);
                     sg.sortingOrder = sr.sortingOrder + 3;
                     if (s.style == "blade") sg.gameObject.AddComponent<SignSway>();
                     occ.extra.Add(sg);
@@ -141,6 +143,8 @@ namespace NeonDrift
                         Vector2 foot = (Vector2)go.transform.position + new Vector2((flip ? -off.x : off.x) * Scale, 0.4f);
                         var c = gi.colors.Count > 0 ? gi.colors[0] : Color.white;
                         Atmosphere.Lamp(go.transform, foot, c, 2.6f, 0.6f);
+                        // 招牌支点在墙上。沿门槛投到地面，不能在半空直接翻转原图。
+                        Glow.Reflect(parent, foot, gi, false, occ.extra, .7f, Scale);
                     }
                 }
             // 房子的碰撞：看到房子底座的地方就走不进去（正面朝左下时沿 -x 是正面，翻转后沿 -y 是正面）

@@ -143,6 +143,10 @@ namespace NeonDrift
             if (solid && e.footX > 0f) AddFoot(go, tile, flip ? e.footY : e.footX, flip ? e.footX : e.footY);
             go.AddComponent<SortingGroup>();
             go.AddComponent<YSort>().isStatic = true;
+            // 泵站也复用同一盏灯。只给战斗街区的实体路灯挂遮挡处理。
+            if (solid && e.name == "lamp" && parent && parent.TryGetComponent<RoomDirector>(out var room)
+                && room.Kind == RoomKind.Combat)
+                go.AddComponent<StreetLampFade>().Bind(sr);
             if (e.footX > 0f)
             {
                 var ib = go.AddComponent<IsoBlock>();

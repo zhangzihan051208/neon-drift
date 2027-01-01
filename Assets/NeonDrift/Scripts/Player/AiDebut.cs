@@ -64,7 +64,16 @@ namespace NeonDrift
         }
 
         /// <summary>每开一局调一次：记局数，用来给刚登场的 AI 加权。</summary>
-        public static void OnRunStart() { PlayerPrefs.SetInt("nd.runs", Runs + 1); }
+        public static void OnRunStart()
+        {
+            // 离屏回归需读到既有局数，但不能把检查本身算成玩家新开的一局。
+            if (Array.IndexOf(Environment.GetCommandLineArgs(), "-autoshot") >= 0)
+            {
+                Debug.Log($"AutoShot preferences loaded={Runs >= 0}, language={GameSettings.Language}, run counter unchanged");
+                return;
+            }
+            PlayerPrefs.SetInt("nd.runs", Runs + 1);
+        }
 
         /// <summary>调试：清空登场记录。</summary>
         public static void ResetAll() { Load(); foreach (var id in data.Keys) { PlayerPrefs.DeleteKey(Key(id)); PlayerPrefs.DeleteKey(Key(id) + ".run"); } PlayerPrefs.Save(); }

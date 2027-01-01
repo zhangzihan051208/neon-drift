@@ -106,10 +106,13 @@ namespace NeonDrift
             PlaceBuildings(x0, y0, x1, y1, rng);
             int dNE = BackNE, dNW = BackNW;
             // 平台：可走区域 + 房子底下那一圈，是同一块地面（贴图按格子坐标铺，几块之间没有接缝）
-            Iso.Ground(t, "Floor", x0, y0, x1, y1, FloorCol, -30000);
-            Iso.Ground(t, "FloorNE", x0, y0 - dNE, x1, y0, FloorCol, -30000);
-            Iso.Ground(t, "FloorNW", x0 - dNW, y0, x0, y1, FloorCol, -30000);
-            Iso.Ground(t, "FloorCorner", x0 - dNW, y0 - dNE, x0, y0, FloorCol, -30000);
+            // 仅压战斗街面的沥青底色，四块共用同一组顶点色，保留原来的路灯、积水和倒影层。
+            var road = new Color(0.82f, 0.85f, 0.90f, 1f);
+            var corners = Kind == RoomKind.Combat ? new[] { road, road, road, road } : null;
+            Iso.Ground(t, "Floor", x0, y0, x1, y1, FloorCol, -30000, corners);
+            Iso.Ground(t, "FloorNE", x0, y0 - dNE, x1, y0, FloorCol, -30000, corners);
+            Iso.Ground(t, "FloorNW", x0 - dNW, y0, x0, y1, FloorCol, -30000, corners);
+            Iso.Ground(t, "FloorCorner", x0 - dNW, y0 - dNE, x0, y0, FloorCol, -30000, corners);
             // 墙根暗影：房子脚下沿墙线往外 1.8 格逐渐变暗，房子像是立在地上而不是贴在上面
             Color dk = new Color(0f, 0f, 0f, 0.5f), cl = new Color(0f, 0f, 0f, 0f);
             Iso.Gradient(t, "WallAO", new[] { new Vector2(x0, y0), new Vector2(x1, y0), new Vector2(x1, y0 + 1.8f), new Vector2(x0, y0 + 1.8f) }, new[] { dk, dk, cl, cl }, -29978);
@@ -259,6 +262,8 @@ namespace NeonDrift
                 var lc = Sprites.Hex(barrel ? "ff7a2e" : lampCols[rng.Next(lampCols.Length)]);
                 var lightAt = Iso.W(lx + 0.2f, ly + 0.2f) + (barrel ? Vector2.up * .9f : new Vector2(flipLamp ? 2f : -2f, .9f));
                 var lampLight = Atmosphere.Lamp(t, lightAt, lc, barrel ? 5f : 6f, barrel ? 1.3f : 1.2f, flicker: barrel);
+                if (!barrel)
+                    Glow.WetLight(t, lightAt - Vector2.up * .9f, new Color(lc.r, lc.g, lc.b, .35f));
                 if (barrelFire != null) barrelFire.lamp = lampLight.GetComponent<Flicker>();        // 火烧完，光也跟着暗下去
                 i++;
             }
@@ -399,7 +404,7 @@ namespace NeonDrift
             float nwEnd = y1;
             if (Index == 1 && clinic != null && exitSide != Side.NW)          // 回声诊所：第一个街区，左上墙最靠近出生点的那一段
             {
-                Buildings.Place(transform, clinic, new Vector2(x0, y1), true, rng);
+                Buildings.Place(transform, clinic, new Vector2(x0, y1), true, rng, Kind == RoomKind.Combat);
                 nwEnd = y1 - Facade(clinic) * Overlap;
                 maxNW = clinic.footY;
             }
@@ -500,7 +505,7 @@ namespace NeonDrift
                     float f = Facade(e);
                     float lim = limit < end ? limit : limit + 0.3f;                  // 挨着出口矮墙的那一栋不能伸进去
                     Vector2 front = nw ? new Vector2(x0, Mathf.Min(c + f, lim)) : new Vector2(Mathf.Min(c + f, lim), y0);
-                    Buildings.Place(transform, e, front, nw, rng);
+                    Buildings.Place(transform, e, front, nw, rng, Kind == RoomKind.Combat);
                     if (!nw) neSpans.Add(new Vector3(c, Mathf.Min(c + f, lim), e.height));
                     maxDepth = Mathf.Max(maxDepth, e.footY);
                     last = e;
@@ -624,10 +629,83 @@ namespace NeonDrift
             StartCoroutine(RunWaves());
         }
 
+        // 玩家和敌人的脚碰撞体都在根节点上方 0.25，半径分别为 0.38 和 0.44。
+        // 只对真正相交的出生点试探同一水平线上的小幅让位。避开墙、同波落点和玩家背后。
+        Vector2 SpawnEdge(List<Vector2> spots, int index, Vector2 shown, Vector2 body, Vector2 heading)
+        {
+            Vector2 origin = spots[index];
+            const float contact = .38f + .44f;
+            if ((origin - shown).sqrMagnitude >= contact * contact &&
+                (origin - body).sqrMagnitude >= contact * contact) return origin;
+
+            float side = Mathf.Abs(heading.x) > .25f ? Mathf.Sign(heading.x) : Mathf.Sign(origin.x - body.x);
+            for (int attempt = 0; attempt < 2; attempt++, side = -side)
+            {
+                float edge = side > 0 ? Mathf.Max(shown.x, body.x) : Mathf.Min(shown.x, body.x);
+                Vector2 pos = new Vector2(edge + side * .90f, origin.y);
+                if (Mathf.Abs(pos.x - origin.x) > 1.20f || Vector2.Dot(pos - body, heading) < -.12f) continue;
+                var tile = Iso.Tile(pos);
+                if (tile.x < bx + Enemy.BackMargin || tile.y < by + Enemy.BackMargin ||
+                    tile.x > bx + gx - Enemy.FrontMargin || tile.y > by + gy - Enemy.FrontMargin) continue;
+                bool blocked = false;
+                for (int j = 0; j < spots.Count; j++)
+                    if (index != j && (pos - spots[j]).sqrMagnitude < 1.2f * 1.2f) { blocked = true; break; }
+                if (!blocked && Physics2D.OverlapCircle(pos + Vector2.up * .25f, .5f) == null) return pos;
+            }
+            return origin;
+        }
+
+        // 两条协程可能在同一帧恢复，浮点截止时刻也可能略有差异。始终只用上一帧已给出的范围。
+        struct SpawnCue
+        {
+            public int frame;
+            public Vector2 current, previous;  // 中心 x 和横向半径。第一次更新前的默认半径 0 不可用于改落点。
+            public Vector2 Visible => frame < Time.frameCount ? current : previous;
+        }
+
+        // 与原 0.7 秒预告并行。仅在末段按速度预测，暂停和闪移时保留原提示。
+        IEnumerator GuideSpawns(List<Vector2> spots, List<GameObject> markers, Rigidbody2D rb, float due,
+            Dictionary<Vector2, SpawnCue> cues)
+        {
+            yield return new WaitForSeconds(.50f);
+            while (Time.time < due && markers[0] && markers[0].activeSelf && player && !player.IsDead && rb)
+            {
+                if (Time.deltaTime <= 0f || player.IsDashing) { yield return null; continue; }
+                float left = due - Time.time;
+                float blend = Mathf.SmoothStep(0f, 1f, (.20f - left) / .14f);
+                float pulse = .8f + Mathf.PingPong(Time.time * 4f, .4f);
+                Vector2 velocity = rb.linearVelocity;
+                Vector2 heading = velocity.sqrMagnitude > .25f ? velocity.normalized : player.AimDir;
+                Vector2 advance = Vector2.ClampMagnitude(velocity * left, 1.5f);
+                Vector2 shown = (Vector2)player.transform.position + advance, body = rb.position + advance;
+                for (int i = 0; i < spots.Count; i++)
+                {
+                    Vector2 original = spots[i];
+                    Vector2 goal = SpawnEdge(spots, i, shown, body, heading);
+                    bool guided = cues.TryGetValue(original, out var cue);
+                    if (!guided && goal == original) continue;
+                    var m = markers[i];
+                    if (!guided) m.GetComponent<Pulse>().enabled = false;
+                    var p = m.transform.position;
+                    p.x = Mathf.MoveTowards(p.x, Mathf.Lerp(original.x, goal.x, .56f * blend), Time.deltaTime * 7f);
+                    m.transform.position = p;
+                    float radius = Mathf.Max(.625f * pulse, Mathf.Abs(p.x - original.x) + .10f);
+                    m.transform.localScale = new Vector3(radius / .625f, pulse, 1f);
+                    cue.previous = cue.current;
+                    cue.current = new Vector2(p.x, radius);
+                    cue.frame = Time.frameCount;
+                    cues[original] = cue;
+                }
+                yield return null;
+            }
+        }
+
         IEnumerator RunWaves()
         {
             yield return new WaitForSeconds(Index == 1 ? 1.2f : 0.5f);
             var rng = new System.Random(Index * 31 + System.Environment.TickCount);
+            var playerBody = player.GetComponent<Rigidbody2D>();
+            var cues = new Dictionary<Vector2, SpawnCue>();
             for (Wave = 1; Wave <= WaveCount; Wave++)
             {
                 int n = 2 + Index + (Wave - 1);
@@ -669,13 +747,18 @@ namespace NeonDrift
                 var markers = new List<GameObject>();
                 foreach (var s in spots)
                 {
-                    var m = Effects.SpawnMarker(s, new Color(1f, 0.2f, 0.3f, 0.5f));
+                    // 专用出生圈。空心椭圆已画在贴图里，Pulse 等比缩放也保持贴地。
+                    var m = Sprites.Make(null, "SpawnMarker", PixelFx.GroundRing(),
+                        new Color(1f, .25f, .32f, .88f), -29960, s + Vector2.up * .08f);
                     m.transform.SetParent(transform, true);
-                    m.transform.localScale = new Vector3(1f, 0.5f, 1f);
-                    markers.Add(m);
+                    m.gameObject.AddComponent<Pulse>();
+                    markers.Add(m.gameObject);
                 }
+                cues.Clear();
+                if (markers.Count != 0 && playerBody && !player.IsDead)
+                    StartCoroutine(GuideSpawns(spots, markers, playerBody, Time.time + .7f, cues));
                 yield return new WaitForSeconds(0.7f);
-                foreach (var m in markers) Destroy(m);
+                foreach (var m in markers) { m.SetActive(false); Destroy(m); } // 出生帧只留角色自己的脚圈
                 // 编队：近战为主，远程（枪手、炮台）最多三分之一，而且只跟着近战一起出现；
                 // 离玩家近的位置刷近战，远的位置刷远程，让近战顶在前面
                 spots.Sort((a, b) => Vector2.Distance(a, player.transform.position).CompareTo(Vector2.Distance(b, player.transform.position)));
@@ -695,6 +778,16 @@ namespace NeonDrift
                 for (int k = 0; k < spots.Count; k++)
                 {
                     var s = spots[k];
+                    // 编队按原点。炮台和未相交的点仍走原逻辑，其他点落地前复查已显示的提示。
+                    if (cues.Count > 0 && !(turret && k >= spots.Count - ranged) && playerBody && !player.IsDead &&
+                        cues.TryGetValue(s, out var cue))
+                    {
+                        Vector2 speed = playerBody.linearVelocity;
+                        Vector2 heading = speed.sqrMagnitude > .25f ? speed.normalized : player.AimDir;
+                        var edge = SpawnEdge(spots, k, player.transform.position, playerBody.position, heading);
+                        Vector2 visible = cue.Visible;
+                        if (Mathf.Abs(edge.x - visible.x) <= visible.y - .04f) s = spots[k] = edge;
+                    }
                     Enemy e;
                     if (k >= spots.Count - ranged)
                     {

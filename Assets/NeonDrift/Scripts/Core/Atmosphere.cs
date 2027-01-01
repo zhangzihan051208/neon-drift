@@ -30,7 +30,7 @@ namespace NeonDrift
                 g.lightType = Light2D.LightType.Global;
             }
             g.color = Sprites.Hex("8e959c");     // 环境光：接近中性的灰，只带一点点冷，不再把整片地面染蓝
-            g.intensity = 0.6f;       // 地面保持深色，路灯和火桶附近才亮起来
+            g.intensity = 0.73f;       // 地面保持深色，路灯和火桶附近才亮起来
 
             Rain(cam);
             Splashes(cam);
@@ -41,11 +41,11 @@ namespace NeonDrift
             vol.priority = 10f;
             var prof = ScriptableObject.CreateInstance<VolumeProfile>();
             var bloom = prof.Add<Bloom>(true);
-            bloom.intensity.Override(1.3f);
+            bloom.intensity.Override(1.12f);
             bloom.threshold.Override(1.0f);      // 只有发光层（亮度超过 1）会晕开，普通的亮色不会
             bloom.scatter.Override(0.72f);
             var vig = prof.Add<Vignette>(true);
-            vig.intensity.Override(0.32f);
+            vig.intensity.Override(0.215f);
             vig.color.Override(Sprites.Hex("05100f"));
             var ca = prof.Add<ColorAdjustments>(true);
             ca.contrast.Override(12f);
@@ -185,8 +185,10 @@ namespace NeonDrift
             main.loop = true;
             main.startLifetime = 1.0f;
             main.startSpeed = 0f;
-            main.startSize = 0.025f;
-            main.startColor = new Color(0.62f, 0.76f, 0.82f, 0.13f);
+            // 远处的细暗雨丝和近处较亮的水线共用一个发射器，保持风向与原有密度。
+            main.startSize = new ParticleSystem.MinMaxCurve(0.018f, 0.032f);
+            main.startColor = new ParticleSystem.MinMaxGradient(
+                new Color(.49f, .62f, .72f, .065f), new Color(.72f, .83f, .88f, .18f));
             main.maxParticles = 2000;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             var em = ps.emission;
@@ -224,8 +226,8 @@ namespace NeonDrift
             main.loop = true;
             main.startLifetime = 0.18f;
             main.startSpeed = 0f;
-            main.startSize = new ParticleSystem.MinMaxCurve(0.05f, 0.12f);
-            main.startColor = new Color(0.7f, 0.82f, 0.88f, 0.4f);
+            main.startSize = new ParticleSystem.MinMaxCurve(.034f, .092f);
+            main.startColor = new Color(.66f, .78f, .85f, .31f);
             main.maxParticles = 600;
             main.simulationSpace = ParticleSystemSimulationSpace.World;
             var em = ps.emission;

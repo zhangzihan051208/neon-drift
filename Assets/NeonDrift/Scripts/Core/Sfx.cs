@@ -97,6 +97,20 @@ namespace NeonDrift
             src.Play();
         }
 
+        /// <summary>水面预警沿用敌人出招的短音和音效音量。声源跟随水面对象，随时可停，不抢占公共声道或抽取随机变体。</summary>
+        internal static AudioSource WaterChime(GameObject host)
+        {
+            Load();
+            if (!clips.TryGetValue("enemy_telegraph", out var variants) || variants.Count == 0 || !variants[0]) return null;
+            var cue = host.AddComponent<AudioSource>();
+            cue.playOnAwake = false;
+            cue.loop = false;
+            cue.spatialBlend = 0f;
+            cue.bypassReverbZones = true;
+            cue.clip = variants[0];
+            return cue;
+        }
+
         /// <summary>有没有这个音效（没有的话调用方可以换一个备用的）。</summary>
         public static bool Has(string name) { Load(); return clips.TryGetValue(name, out var list) && list.Count > 0; }
 

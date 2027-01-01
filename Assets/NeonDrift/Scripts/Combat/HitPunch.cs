@@ -10,12 +10,11 @@ namespace NeonDrift
     /// </summary>
     public class HitPunch : MonoBehaviour
     {
-        const float Dur = 0.14f;
-        const float Squash = 0.2f, Shove = 0.09f;
         Transform[] parts;
         Vector3[] basePos, baseScale;
         Vector2 dir;
-        float t, k;
+        float started, k, squash;
+        bool active;
 
         void Init()
         {
@@ -27,26 +26,37 @@ namespace NeonDrift
             for (int i = 0; i < parts.Length; i++) { basePos[i] = parts[i].localPosition; baseScale[i] = parts[i].localScale; }
         }
 
-        public void Kick(Vector2 d, float strength)
+        public void Kick(Vector2 d, float strength) => TryKick(d, strength, false);
+
+        // 霰弹和连锁伤害共用同一段回弹。只合并美术反馈，不碰受伤事件。
+        internal bool TryKick(Vector2 d, float strength, bool metal)
         {
+            if (active && Time.time - started < HitFeel.PunchGap) return false;
             Init();
-            dir = d; k = strength; t = Dur;
+            started = Time.time;
+            active = true;
+            dir = d;
+            k = strength;
+            squash = metal ? HitFeel.ArmorSquash : HitFeel.SoftSquash;
+            return true;
         }
 
         void LateUpdate()
         {
-            if (parts == null || t <= 0f) return;
-            t -= Time.deltaTime;
-            float e = t > 0f ? (t / Dur) * (t / Dur) : 0f;
-            float a = Squash * k * e, ax = Mathf.Abs(dir.x), ay = Mathf.Abs(dir.y);
+            if (!active) return;
+            float age = Mathf.Clamp01((Time.time - started) / HitFeel.PunchDuration);
+            // 先压缩，越过原位一点再落稳。按游戏时间取样，暂停不动，首帧不先扣一帧。
+            float e = Mathf.Cos(age * Mathf.PI * 1.2f) * (1f - age) * (1f - age);
+            active = age < 1f;
+            float a = squash * k * e, ax = Mathf.Abs(dir.x), ay = Mathf.Abs(dir.y);
             float sx = 1f - a * ax + a * 0.5f * ay, sy = 1f - a * ay + a * 0.6f * ax;
             float u = 1f / Sprites.PPU;
-            Vector2 off = dir * (Shove * k * e);
+            Vector2 off = dir * (HitFeel.Shove * k * e);
             off = new Vector2(Mathf.Round(off.x / u) * u, Mathf.Round(off.y / u) * u);
             for (int i = 0; i < parts.Length; i++)
             {
                 if (parts[i] == null) continue;
-                if (e <= 0f) { parts[i].localPosition = basePos[i]; parts[i].localScale = baseScale[i]; continue; }
+                if (!active) { parts[i].localPosition = basePos[i]; parts[i].localScale = baseScale[i]; continue; }
                 var p = basePos[i];
                 parts[i].localPosition = new Vector3(p.x * sx + off.x, p.y * sy + off.y, p.z);
                 parts[i].localScale = new Vector3(baseScale[i].x * sx, baseScale[i].y * sy, baseScale[i].z);

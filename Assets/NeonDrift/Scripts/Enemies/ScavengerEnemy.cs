@@ -28,12 +28,29 @@ namespace NeonDrift
         protected override string ArtId => "scavenger";
         protected override float ArtScale => 1f;
         float attackAnimT;
+        bool inShock;
+        float shockEcho;
 
         protected override void AnimateArt()
         {
             if (attackAnimT > 0f) attackAnimT -= Time.deltaTime;
             if (state == State.Windup) { art.Face(faceDir); art.Play("windup", 4f / windup, false); return; }
             if (attackAnimT > 0f) { art.Face(lungeDir); art.Play("attack", 12f, false); return; }   // 扑出去 + 收刀，一共 0.5 秒
+            // 蓄力与扑砍优先。第二间短路时，肩膀先缩起，再垂刀；约半秒后再短促地回抽一次。
+            // 只读麻痹状态。解除时让原来的追击、待机和受击动作立即接管。
+            if (Paralyzed && !Allied && GameRoot.I && GameRoot.I.RoomIndex == 2)
+            {
+                if (!inShock)
+                {
+                    inShock = true;
+                    shockEcho = 0.60f;
+                    art.PlayFrom("hurt", 1, 10f);
+                }
+                else if (shockEcho > 0f && (shockEcho -= Time.deltaTime) <= 0f)
+                    art.PlayFrom("hurt", 1, 15f);
+                return;
+            }
+            inShock = false;
             base.AnimateArt();
         }
 

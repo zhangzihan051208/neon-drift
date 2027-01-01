@@ -14,6 +14,7 @@ namespace NeonDrift
         enum State { Chase, Windup, Lunge, Recover }
         State state; float t; Vector2 dir; bool hitThis;
         SpriteRenderer line;
+        bool fullLengthCue;
 
         protected override float MaxHp => 2.2f;
         protected override Color BodyColor => Sprites.Hex("6a4a3a");
@@ -40,13 +41,17 @@ namespace NeonDrift
             pivot.localPosition = new Vector2(0f, 0.2f);
             line.transform.SetParent(pivot, false);
             line.transform.localPosition = new Vector2(0.5f, 0f);
+            // 第三间样段。1 像素方块先换算成一格，只放大线条本身，避免把中点也推远。
+            fullLengthCue = GameRoot.I && GameRoot.I.RoomIndex == 3;
+            if (fullLengthCue) line.transform.localScale = new Vector3(Sprites.PPU, Sprites.PPU, 1f);
         }
 
         protected override void OnAllegianceChanged() { state = State.Chase; Telegraph(false); ShowLine(0f); }
 
         void ShowLine(float a)
         {
-            var c = line.color; c.a = a; line.color = c;
+            var c = fullLengthCue ? (Allied ? EnemyFx.AllyCore : EnemyFx.Core) : line.color;
+            c.a = a; line.color = c;
             var p = line.transform.parent;
             p.right = dir.sqrMagnitude > 0.01f ? (Vector3)dir : Vector3.right;
             p.localScale = new Vector3(attackRange, 0.12f, 1f);

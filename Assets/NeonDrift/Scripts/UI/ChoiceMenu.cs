@@ -213,7 +213,8 @@ namespace NeonDrift
             UiKit.Text(new Rect(left,r.y+8*s,width,14*s),tag,UiKit.St(9,TextAnchor.MiddleLeft,true),on?InkC:highlight,false);
             int n=p!=null?p.N(b.id):0;
             UiKit.Text(new Rect(left,r.y+8*s,width,14*s),n==0?Loc.T("NEW"):$"Lv {n} → {n+1}",UiKit.St(9,TextAnchor.MiddleRight,true),ink,false);
-            UiKit.Text(new Rect(left,r.y+22*s,width,24*s),Loc.T(Short(b.name)),UiKit.St(16,TextAnchor.MiddleLeft,true),ink,false);
+            string optionName=Loc.T(Short(b.name));
+            UiKit.Text(new Rect(left,r.y+22*s,width,24*s),optionName,UiKit.FitLine(optionName,width,16,11),ink,false);
             string desc=Loc.T(b.desc);
             var style=UiKit.St(10.5f,TextAnchor.UpperLeft,false,true);
             if(style.CalcHeight(new GUIContent(desc),width)>33*s) style=UiKit.St(9,TextAnchor.UpperLeft,false,true);
@@ -317,14 +318,23 @@ namespace NeonDrift
             var accent=Color.Lerp(col,Color.white,.27f);
             if(on)
             {
-                float pulse=.55f+.06f*Mathf.Sin(t*4);
-                Wash(r,new Color(col.r,col.g,col.b,picking ? .93f : pulse));
+                float pulse=.43f+.045f*Mathf.Sin(t*3);
+                // 聚焦时用角标再强调一次，按下确认后沿灯管底边走完一个短脉冲。
+                float cut=14*k, thick=3*k;
+                for(int pair=0;pair<2;pair++)
+                {
+                    float yy=pair==0?r.y+4*k:r.yMax-4*k-thick;
+                    UiKit.Fill(new Rect(r.xMax-cut-5*k,yy,cut,thick),Color.white);
+                    UiKit.Fill(new Rect(r.xMax-5*k-thick,pair==0?yy:yy-cut+thick,thick,cut),Color.white);
+                }
+                if(picking) UiKit.Fill(new Rect(r.x,r.yMax-3*k,r.width*Ease(pickT/.28f),3*k),Color.white);
+                Wash(r,new Color(col.r,col.g,col.b,picking ? .62f : pulse));
                 float scan=Mathf.Repeat(t*.39f,1);
                 UiKit.Fill(new Rect(r.x+5*k,r.y+scan*(r.height-3*k),r.width-10*k,2*k),new Color(1,1,1,.105f));
                 UiKit.Fill(new Rect(r.x+6*k,r.y+14*k,6*k,r.height-28*k),Color.white);
             }
             else UiKit.Fill(r,new Color(.01f,.01f,.024f,.28f));
-            var fg=on?Color.white:new Color(.8f,.81f,.86f);
+            var fg=on?Color.white:new Color(.89f,.90f,.94f);
             UiKit.Text(new Rect(r.x+10*k,r.y,94*k,r.height),(i+1).ToString("00"),UiKit.St(37*f,TextAnchor.MiddleCenter,true),on?Color.white:accent);
             UiKit.Fill(new Rect(r.x+105*k,r.y+20*k,2*k,r.height-40*k),new Color(1,1,1,on ? .78f : .25f));
             float x=r.x+128*k,w=r.xMax-x-22*k;
@@ -334,11 +344,17 @@ namespace NeonDrift
             var row=new Rect(x,r.y+7*k,w,43*k);
             var label=UiKit.St(17*f,TextAnchor.MiddleRight,true);
             string meta=tag+"    /    "+status;
-            UiKit.Text(row,meta,label,accent,false);
             string name=Loc.T(Short(b.name));
             float max=w-UiKit.Width(meta,label)-12*k;
-            var heading=UiKit.St(31*f,TextAnchor.MiddleLeft,true);
-            if(UiKit.Width(name,heading)>max) heading=UiKit.St(24*f,TextAnchor.MiddleLeft,true);
+            var heading=UiKit.FitLine(name,max,31*f,18*f);
+            if(UiKit.Width(name,heading)>max)
+            {
+                // 很长的译名只保留等级标记，给名称让出类别占用的宽度。
+                meta=status;
+                max=w-UiKit.Width(meta,label)-12*k;
+                heading=UiKit.FitLine(name,max,26*f,15*f);
+            }
+            UiKit.Text(row,meta,label,on?Color.white:accent,false);
             UiKit.Text(row,name,heading,fg,false);
             var desc=Loc.T(b.desc);
             var st=UiKit.St(21*f,TextAnchor.UpperLeft,false,true);

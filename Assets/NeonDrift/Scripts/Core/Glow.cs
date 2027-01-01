@@ -17,6 +17,7 @@ namespace NeonDrift
             public Sprite sprite;                        // 只有发光像素的那一层，支点和原图一样
             public List<Vector3> spots = new List<Vector3>();   // 最亮的几处：x、y 是相对支点的单位坐标，z 是权重
             public List<Color> colors = new List<Color>();
+            internal Sprite wetSign;                    // 与原发光贴图同寿命，只有低位招牌用到时才烘一张
         }
 
         static Material glowMat, reflMat;
@@ -41,13 +42,109 @@ namespace NeonDrift
             return meshGlow;
         }
 
+        static Sprite pool;
+
+        /// <summary>用同一张点采样遮罩，在路灯及配电箱下形成被雨点打散的窄高光。</summary>
+        public static SpriteRenderer WetLight(Transform parent, Vector2 foot, Color tint)
+        {
+            var rainStreet = StreetRain.For(parent);
+            if (pool == null && !rainStreet)
+            {
+                const int w = 120, h = 70;
+                var tex = new Texture2D(w,h,TextureFormat.RGBA32,false)
+                    {filterMode=FilterMode.Point, wrapMode=TextureWrapMode.Clamp};
+                var data = new Color32[w*h];
+                // 固定种子，不扰动战斗掉落和房间生成的随机序列。
+                var rain = new System.Random(812);
+                for (int y=0; y<h; y++)
+                {
+                    float spread = (float)rain.NextDouble();
+                    float dx = rain.Next(-5,6);
+                    for (int x=0; x<w; x++)
+                    {
+                        float u=(x-w*.5f+dx)/(w*.5f), v=(y-h*.5f)/(h*.5f);
+                        float halo = Mathf.Max(0,1-u*u-v*v);
+                        float streak = Mathf.Max(0,1-Mathf.Abs(u)*(2.6f+spread*4)-v*v);
+                        float a = halo*halo*.15f + streak*spread*.84f;
+                        data[y*w+x]=new Color(1,1,1,a);
+                    }
+                }
+                tex.SetPixels32(data);
+                tex.Apply(false,true);
+                pool=Sprite.Create(tex,new Rect(0,0,w,h),Vector2.one*.5f,Sprites.PPU,0,SpriteMeshType.FullRect);
+            }
+            // 泵、变电箱沿用原遮罩和开关。街灯有更长的破碎反光，直接跟随同位置的点光源。
+            var reflection=Sprites.Make(parent,"Wet light",rainStreet ? StreetRain.LampMask : pool,tint,-29973,Vector2.zero);
+            reflection.transform.position=foot+Vector2.down*(rainStreet ? .68f : .52f);
+            reflection.sharedMaterial=ReflMat();
+            if (rainStreet) rainStreet.BindLamp(reflection, foot + Vector2.up * .9f);
+            return reflection;
+        }
+
+        /// <summary>按门牌在斜墙上的水平位置找墙脚。护栏前的短倒影先收窄，避免只剩一条亮边。</summary>
+        internal static Vector2 SeatSign(SpriteRenderer floor, RoomDirector room, Transform house)
+        {
+            var t = floor.transform;
+            float rise = Mathf.Abs(t.position.x - house.position.x) * Iso.HH / Iso.HW;
+            t.position += Vector3.up * rise;
+            Vector2 tile = Iso.Tile(t.position);
+            float space = Mathf.Min(room.bx + room.gx - tile.x, room.by + room.gy - tile.y) - Gutter;
+            float height = floor.sprite.rect.height / floor.sprite.pixelsPerUnit;
+            // 以半高为下限，余下的水光由斜边渐隐。雨环落点也跟随新的高度。
+            float length = Mathf.Clamp(space / (.78f * height), .5f, 1f);
+            t.localScale = new Vector3(t.localScale.x, length, 1f);
+            return (Vector2)t.position + Vector2.down * (height * length * .43f);
+        }
+
+        const float Gutter = 8f / Sprites.PPU;  // EdgeArt.Gutter 占前沿八个环境像素
+
+        /// <summary>在房间四块沥青地面合并后的菱形内收光。仅边沿有光的实例生成副本，原灯和其它街区共用的纹理不动。</summary>
+        internal static Sprite FitToStreet(SpriteRenderer floor, RoomDirector room)
+        {
+            var sprite = floor.sprite;
+            var tex = sprite.texture;
+            var t = floor.transform;
+            // 贴图来自 Glow.Extract 或 StreetRain.Trace，均是全幅点采样。支点和两轴翻转都参与反投影。
+            Vector2 dx = Iso.Tile(t.TransformVector(Vector3.right * (floor.flipX ? -1f : 1f) / sprite.pixelsPerUnit));
+            Vector2 dy = Iso.Tile(t.TransformVector(Vector3.up * (floor.flipY ? -1f : 1f) / sprite.pixelsPerUnit));
+            Vector2 origin = Iso.Tile(t.position) + dx * (.5f - sprite.pivot.x) + dy * (.5f - sprite.pivot.y);
+            // RainReflection 采样横移最多三像素。两轴再各留一像素，覆盖半像素边界和镜头像素对齐。
+            Vector2 pad = new Vector2(4f * Mathf.Abs(dx.x) + Mathf.Abs(dy.x), 4f * Mathf.Abs(dx.y) + Mathf.Abs(dy.y));
+            Vector2 lo = new Vector2(room.bx - room.BackNW, room.by - room.BackNE) + pad;
+            Vector2 hi = new Vector2(room.bx + room.gx - Gutter, room.by + room.gy - Gutter) - pad;
+            float Clearance(Vector2 p) => Mathf.Min(Mathf.Min(p.x - lo.x, hi.x - p.x), Mathf.Min(p.y - lo.y, hi.y - p.y));
+            const float fade = .56f;
+            int w = tex.width, h = tex.height;
+            Vector2 right = origin + dx * (w - 1), up = dy * (h - 1);
+            if (Clearance(origin) >= fade && Clearance(right) >= fade &&
+                Clearance(origin + up) >= fade && Clearance(right + up) >= fade) return null;
+
+            var pixels = tex.GetPixels32();
+            bool touched = false;
+            for (int i = 0; i < pixels.Length; ++i)
+            {
+                if (pixels[i].a == 0) continue;
+                float d = Clearance(origin + dx * (i % w) + dy * (i / w));
+                if (d >= fade) continue;
+                pixels[i].a = (byte)Mathf.RoundToInt(pixels[i].a * Mathf.SmoothStep(0f, 1f, d / fade));
+                touched = true;
+            }
+            if (!touched) return null;
+            var copy = new Texture2D(w, h, TextureFormat.RGBA32, false)
+                { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            copy.SetPixels32(pixels);
+            copy.Apply(false, true);
+            Vector2 pivot = new Vector2(sprite.pivot.x / w, sprite.pivot.y / h);
+            return Sprite.Create(copy, sprite.rect, pivot, sprite.pixelsPerUnit, 0, SpriteMeshType.FullRect);
+        }
+
         static Material ReflMat()
         {
             if (reflMat == null)
             {
-                var sh = Shader.Find("NeonDrift/GlowAdditive");
+                var sh = Resources.Load<Shader>("RainReflection");
                 reflMat = sh != null ? new Material(sh) : Sprites.Unlit;
-                if (sh != null) reflMat.SetFloat("_Intensity", 0.9f);
+                if (sh != null) reflMat.SetFloat("_Intensity", 1.45f);
             }
             return reflMat;
         }
@@ -184,7 +281,7 @@ namespace NeonDrift
             if (flicker && rng != null && rng.NextDouble() < 0.3) g.gameObject.AddComponent<NeonFlicker>();
 
             // 湿地倒影：以支点（底边）为轴往下翻，压扁一点，很淡
-            if (reflect) Reflect(floorParent, host.position, info, flip, extra, 0f, scale);
+            if (reflect) Reflect(floorParent, host.position, info, flip, extra, 0f, scale, g);
 
             // 照到地上的灯：放在发光处正下方贴近地面的位置
             for (int i = 0; i < Mathf.Min(lights, info.spots.Count); i++)
@@ -199,11 +296,11 @@ namespace NeonDrift
             }
         }
 
-        public static void Reflect(Transform floorParent, Vector2 axis, Info info, bool flip, List<SpriteRenderer> extra, float yOffset = 0f, float scale = 1f)
+        public static void Reflect(Transform floorParent, Vector2 axis, Info info, bool flip, List<SpriteRenderer> extra, float yOffset = 0f, float scale = 1f, SpriteRenderer source = null)
         {
             var r = new GameObject("Reflection").AddComponent<SpriteRenderer>();
             r.transform.SetParent(floorParent, true);
-            r.transform.position = axis;
+            r.transform.position = axis + Vector2.down * yOffset;
             r.transform.localScale = new Vector3(scale, 0.55f * scale, 1f);
             r.sprite = info.sprite;
             r.flipX = flip;
@@ -211,6 +308,24 @@ namespace NeonDrift
             r.sharedMaterial = ReflMat();
             r.color = new Color(1f, 1f, 1f, 0.18f);
             r.sortingOrder = -29972;                                   // 在地面、贴花之上，在所有物件和角色之下
+            var street = StreetRain.For(floorParent);
+            if (street)
+            {
+                // Buildings 先把低位灯牌的 Glow 加到遮挡列表，随后以门槛为轴单独投影。
+                bool sign = yOffset > 0f;
+                if (sign && extra != null && extra.Count > 0)
+                {
+                    var candidate = extra[extra.Count - 1];
+                    if (candidate && candidate.sprite == info.sprite) source = candidate;
+                }
+                if (sign)
+                {
+                    if (!info.wetSign) info.wetSign = StreetRain.Trace(info.sprite);
+                    r.sprite = info.wetSign;
+                    r.transform.localScale = new Vector3(scale, 1f, 1f);
+                }
+                street.BindGlow(r, source, info, sign, axis);
+            }
             extra?.Add(r);
         }
     }

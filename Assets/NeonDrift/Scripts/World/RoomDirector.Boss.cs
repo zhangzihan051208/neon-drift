@@ -87,6 +87,7 @@ namespace NeonDrift
         {
             room = r;
             var t = transform;
+            BossDressing.Build(t, room.bx, room.by, room.gx, room.gy, room.BackNW, room.BackNE);   // 地面细节、渠壁、散件、灯
             // 泵站主楼：贴着左上那面后墙（x = 0），只看得到朝镜头的长墙面；永远在人后面
             var st = Props.Find("bossarena", "station");
             if (st != null)
@@ -97,9 +98,9 @@ namespace NeonDrift
                 Object.DestroyImmediate(go.GetComponent<YSort>());
                 go.GetComponent<SortingGroup>().sortingOrder = Buildings.BackLayer + Iso.Order(go.transform.position.y) + 3;
                 Vector2 gate = (Vector2)go.transform.position + new Vector2(12.8f, 8.3f);
-                Atmosphere.Lamp(go.transform, gate, Sprites.Hex("ff9a3c"), 7f, 1.2f, flicker: true);        // 闸门两边的壁灯
-                Atmosphere.Lamp(go.transform, gate + new Vector2(-4f, 1.5f), Sprites.Hex("ff8a1e"), 4f, 0.8f);
-                Atmosphere.Lamp(go.transform, gate + new Vector2(4.5f, 3f), Sprites.Hex("ff8a1e"), 4f, 0.8f);
+                Atmosphere.Lamp(go.transform, gate, Sprites.Hex("ff9a3c"), 8.75f, 1.39f, flicker: true);        // 闸门两边的壁灯
+                Atmosphere.Lamp(go.transform, gate + new Vector2(-4f, 1.5f), Sprites.Hex("ff8a1e"), 5f, .928f);
+                Atmosphere.Lamp(go.transform, gate + new Vector2(4.5f, 3f), Sprites.Hex("ff8a1e"), 5f, .928f);
             }
             BuildChannel();
             var pe = Props.Find("bossarena", "pillar");
@@ -108,6 +109,8 @@ namespace NeonDrift
                 if (pe == null) break;
                 var go = Props.Place(t, pe, T(p.x, p.y), false, true);
                 go.name = "Pillar";
+                // 两组旧检修吊架跨渠布置，钢梁已拆走，柱顶仍有被切断的梁头。
+                RigRemains(go, p, false);
                 var bp = go.AddComponent<BossPillar>();
                 bp.arena = this; bp.tile = T(p.x, p.y);
                 pillars.Add(bp);
@@ -123,7 +126,7 @@ namespace NeonDrift
                 var bp = go.AddComponent<BossPump>();
                 bp.Setup(this, RoomDirector.PumpNames[i], p, Iso.W(room.bx + room.gx / 2f, room.by + room.gy / 2f));
                 pumps.Add(bp);
-                Atmosphere.Lamp(go.transform, (Vector2)go.transform.position + Vector2.up * 2.3f, Sprites.Hex("ff8a1e"), 4.5f, 1f, flicker: true);   // 泵上的橙色警示灯
+                Atmosphere.Lamp(go.transform, (Vector2)go.transform.position + Vector2.up * 2.3f, Sprites.Hex("ff8a1e"), 5.625f, 1.16f, flicker: true);   // 泵上的橙色警示灯
             }
             var tr = Props.Find("bossarena", "transformer");
             foreach (var p0 in RoomDirector.TransformerTiles)
@@ -137,9 +140,8 @@ namespace NeonDrift
                 bt.arena = this;
                 transformers.Add(bt);
             }
-            // 冷色补光：积水的反光
-            Atmosphere.Lamp(t, Iso.W(room.bx + 30, room.by + 18), Sprites.Hex("4fc3d8"), 12f, 0.45f);
-            Atmosphere.Lamp(t, Iso.W(room.bx + 30, room.by + 30), Sprites.Hex("6a7cff"), 10f, 0.3f);
+            // 门灯向前投到湿地，场地中央保留冷暗环境色。
+            Atmosphere.Lamp(t,Iso.W(room.bx+4,room.by+18),Sprites.Hex("ed995b"),11.25f,1.624f);
         }
 
         /// <summary>按手写的占地加碰撞（图的底边是管子和碎块，自动算的不准）。</summary>
@@ -220,7 +222,8 @@ namespace NeonDrift
         public void Electrify(Vector2 at, float radius, float seconds)
         {
             Sfx.Play("shock_live", 1f, at);
-            foreach (var p in pools) if (p != null && p.Near(at, radius)) p.Live(seconds, false);
+            var pulse = new BossPool.Pulse();
+            foreach (var p in pools) if (p != null && p.Near(at, radius)) p.Live(seconds, false, pulse);
         }
 
         /// <summary>骇入变电箱：所有积水带电，Boss 站在水里就被电。</summary>
@@ -228,7 +231,8 @@ namespace NeonDrift
         {
             Sfx.Play("shock_live", 1f, from);
             CameraRig.Shake(0.15f);
-            foreach (var p in pools) if (p != null) p.Live(seconds, true);
+            var pulse = new BossPool.Pulse();
+            foreach (var p in pools) if (p != null) p.Live(seconds, true, pulse);
         }
 
         void Update()
@@ -238,16 +242,72 @@ namespace NeonDrift
             var pl = GameRoot.I != null ? GameRoot.I.Player : null;
             if (pl == null || over) return;
             // 带电的积水：零站在里面掉血（闪移中不算），Boss 被变电箱电到时站在里面就晕
-            Vector2 pf = (Vector2)pl.transform.position + Vector2.up * 0.1f;
+            Vector2 pf = BossPool.PlayerFoot(pl, out var physicalFoot);
             foreach (var p in pools)
             {
                 if (!p.IsLive) continue;
-                if (!pl.IsDashing && p.Contains(pf)) pl.Hp.Damage(1f, Vector2.zero, DamageKind.Shock);
+                if (!pl.IsDashing) p.ShockPlayer(pl, pf, physicalFoot);
                 if (p.HurtsBoss && Boss != null && p.Contains(Boss.transform.position)) Boss.Shocked(6f, 3f);
             }
         }
 
+        // 判伤仍由上面的 Update 处理。等本帧角色、机甲与水域都更新完，再按同样的脚点绘制提示。
+        WaterWarning waterWarning;
+
+        void LateUpdate()
+        {
+            var pl = GameRoot.I != null ? GameRoot.I.Player : null;
+            if (over || !pl || GameRoot.I.Room != room)
+            {
+                ReleaseWarning();
+                return;
+            }
+            if (!Phase2 || !Boss || pl.IsDead || pl.Frozen)
+            {
+                waterWarning?.Hide();
+                return;
+            }
+            if (waterWarning == null) waterWarning = new WaterWarning(transform);
+            waterWarning.Show(pl, Boss, pools);
+        }
+
+        void OnDisable() => waterWarning?.Hide();
+        void OnDestroy() => ReleaseWarning();
+
+        void ReleaseWarning()
+        {
+            waterWarning?.Release();
+            waterWarning = null;
+        }
+
         // ---------------------------------------------------------------- 柱子、泵
+        void RigRemains(GameObject column, Vector2 tile, bool broken)
+        {
+            var post=column.transform.Find("Sprite");
+            if (post==null) return;
+            bool near=tile.y-room.by>RoomDirector.ChannelY1;
+            bool east=tile.x-room.bx>30;
+            void Mount(string id, Transform parent, float height, int order, bool flip)
+            {
+                var part=Props.Find("bossarena",id);
+                if(part==null)return;
+                var sr=new GameObject(id).AddComponent<SpriteRenderer>();
+                sr.transform.SetParent(parent,false);
+                sr.transform.localPosition=Vector3.up*height;
+                sr.transform.localScale=Vector3.one/parent.lossyScale.x;
+                sr.sprite=part.sprite;
+                sr.flipX=flip;
+                sr.sharedMaterial=Sprites.Unlit;
+                sr.sortingOrder=order;
+                sr.color=east ? new Color(.83f,.81f,.78f) : Color.white;
+            }
+            // 锚座随断桩保留，梁头随柱体晃动、倒塌。
+            Mount("rig_foot",column.transform,0,-1,east);
+            if(broken)return;
+            float high=post.GetComponent<SpriteRenderer>().sprite.bounds.max.y;
+            Mount("rig_cap",post,high-.17f,1,!near);
+        }
+
         public void PillarBroken(BossPillar b)
         {
             pillars.Remove(b);
@@ -256,6 +316,7 @@ namespace NeonDrift
             {
                 var go = Props.Place(room.transform, se, b.tile, false, false);
                 go.name = "Stump";
+                RigRemains(go,b.tile,true);
                 FixFoot(go, b.tile, 0.45f, 0.45f);
             }
             Vector2 p = b.transform.position;
@@ -304,14 +365,16 @@ namespace NeonDrift
         {
             if (!fighting || over || Boss == null || Menus.OnTitle || Menus.Blocking) return;
             float s = UiKit.S;
-            float w = 300f * s, h = 7f * s;
-            var r = new Rect((Screen.width - w) / 2f, 26f * s, w, h);
+            // UiKit 已按屏幕高度缩放字体。给左右状态面板留出空间，窄屏将血条移到面板下方。
+            bool narrow = Screen.width < 804f * s;
+            float w = Mathf.Min(300f * s, Screen.width - 30f*s), h = 7f * s;
+            var r = new Rect((Screen.width - w) / 2f, (narrow ? 88 : 26) * s, w, h);
             var c = new Color(1f, 1f, 1f, barShow);
-            UiKit.Text(new Rect(r.x, r.y - 15f * s, w, 13f * s), Loc.T("DRAIN KING · OLD HANK"), UiKit.St(10f * s, TextAnchor.MiddleCenter, true), new Color(HankCol.r, HankCol.g, HankCol.b, barShow));
+            UiKit.Text(new Rect(r.x, r.y - 15f * s, w, 13f * s), Loc.T("DRAIN KING · OLD HANK"), UiKit.St(10f, TextAnchor.MiddleCenter, true), new Color(HankCol.r, HankCol.g, HankCol.b, barShow));
             UiKit.Fill(new Rect(r.x - 2f * s, r.y - 2f * s, r.width + 4f * s, r.height + 4f * s), new Color(0f, 0f, 0f, 0.7f * barShow));
             UiKit.Fill(new Rect(r.x, r.y, r.width * Boss.HpFrac * barShow, r.height), UiKit.Hp * c);
             UiKit.Fill(new Rect(r.x + r.width * 0.5f - 1f * s, r.y, 2f * s, r.height), new Color(1f, 0.85f, 0.5f, 0.8f * barShow));    // 半血的刻度：第二阶段
-            if (Boss.IsStunned) UiKit.Text(new Rect(r.x, r.y + h + 3f * s, w, 12f * s), Loc.T("STUNNED · DAMAGE x2"), UiKit.St(9f * s, TextAnchor.MiddleCenter, true), new Color(1f, 0.85f, 0.4f, barShow));
+            if (Boss.IsStunned) UiKit.Text(new Rect(r.x, r.y + h + 3f * s, w, 12f * s), Loc.T("STUNNED · DAMAGE x2"), UiKit.St(9f, TextAnchor.MiddleCenter, true), new Color(1f, 0.85f, 0.4f, barShow));
         }
 
         // ---------------------------------------------------------------- 战后
@@ -366,6 +429,10 @@ namespace NeonDrift
             Vector2 wt = Iso.Tile(at);
             wt.x = Mathf.Clamp(wt.x, room.bx + 7f, room.bx + room.gx - 7f);           // 残骸别压着护栏和主楼
             wt.y = Mathf.Clamp(wt.y, room.by + 6f, room.by + room.gy - 7f);
+            // 也别压在排水渠上：渠两边各留 3 格，往近的那边挪
+            float cy0 = room.by + RoomDirector.ChannelY0 - 2.8f, cy1 = room.by + RoomDirector.ChannelY1 + 5.2f;
+            if (wt.x > room.bx + RoomDirector.ChannelX0 - 3f && wt.x < room.bx + RoomDirector.ChannelX1 + 4f && wt.y > cy0 && wt.y < cy1)
+                wt.y = wt.y - cy0 < cy1 - wt.y ? cy0 : cy1;
             var we = Props.Find("bossarena", "wreck");
             if (we != null)
             {
@@ -397,6 +464,14 @@ namespace NeonDrift
             GreyboxHUD.Fade = 0f;
             GreyboxHUD.Message("Pump Station No. 4 is quiet. Talk to Hank (E)", 4f);
         }
+
+        /// <summary>「泄洪」：汉克机甲上拆下来的高压水炮。一次喷 5 发沉重的水弹，能穿透 1 个敌人。</summary>
+        static WeaponDef Floodgate() => new WeaponDef
+        {
+            name = "Floodgate", category = "特殊武器", rarity = Rarity.Legendary, mag = 6, reload = 2.0f, energy = 2.5f, fireRate = 0.9f, speed = 15f, damage = 1.6f,
+            spread = 12f, pellets = 5, pierce = 1, life = 0.6f, radius = 0.16f, bullet = "pellet", color = Sprites.Hex("8fe6f2"), muzzle = 9, trail = 1f, shake = 0.16f,
+            weight = 8, crit = 0.08f, special = "Hank's pressure cannon · 5 heavy water slugs that pierce 1 enemy"
+        };
 
         void Scorch(Vector2 at, float size)
         {
@@ -430,6 +505,26 @@ namespace NeonDrift
             }
             hank.Talk(false);
             Chest.Spawn(room.transform, (Vector2)hank.transform.position + new Vector2(-2.2f, -1.6f));
+            // 奖励二选一：「泄洪」专属重武器 / 「排水王机甲外壳」专属装甲；另一件折成信用点
+            Vector2 c0 = (Vector2)hank.transform.position + new Vector2(0.6f, -2.4f);
+            ActionPoint wpn = null, arm = null;
+            wpn = ActionPoint.Spawn(room.transform, c0 + new Vector2(-1.3f, 0f), "Floodgate", "Take Floodgate (heavy weapon) · the other becomes ₡30", p =>
+            {
+                WeaponPickup.Spawn(room.transform, c0 + new Vector2(-1.3f, 0f), Floodgate());
+                p.credits += 30;
+                if (arm != null) Destroy(arm.gameObject);
+                Sfx.Play("weapon_pickup");
+                return true;
+            });
+            arm = ActionPoint.Spawn(room.transform, c0 + new Vector2(1.3f, 0f), "Drain King Plating", "Take Drain King Plating (+1 armor) · the other becomes ₡30", p =>
+            {
+                p.maxArmor += 1;
+                p.credits += 30;
+                if (wpn != null) Destroy(wpn.gameObject);
+                Sfx.Play("armor_regen");
+                GreyboxHUD.Message("Drain King Plating: +1 armor plate", 2.5f);
+                return true;
+            });
             // 可选：帮汉克重启一台泵
             BossPump restart = null;
             foreach (var p in pumps) if (p.Broken) restart = p;
@@ -446,16 +541,27 @@ namespace NeonDrift
         }
     }
 
-    /// <summary>一片积水：格子坐标里的椭圆（或排水渠的长方形），代码画的网格，带电时发白发青、冒火花。</summary>
+    /// <summary>一片积水：格子坐标里的椭圆（或排水渠的长方形），代码画的网格，带电时叠加电弧、冒火花。</summary>
     public class BossPool : MonoBehaviour
     {
         Vector2 c; float rx, ry; bool rect; Vector2 r0, r1;
-        float life, grow, age, liveT;
+        float life, grow, age, liveT, rippleT;
         public bool HurtsBoss { get; private set; }
         public bool IsLive => liveT > 0f;
         public bool IsChannel => rect;
+        static Material flood;
+        MeshRenderer arcs;
+        static Material electricity;
         Mesh mesh; Vector2[] shape; Color[] cols; float[] jag;
-        static readonly Color Calm = new Color(0.03f, 0.075f, 0.1f, 0.94f), Shine = new Color(0.075f, 0.17f, 0.215f, 0.94f), Hot = new Color(0.42f, 0.86f, 0.95f, 0.94f);
+        static readonly Color Calm = new Color(0.03f, 0.075f, 0.1f, 0.94f), Shine = new Color(0.075f, 0.17f, 0.215f, 0.94f);
+
+        // 每池只有一份运行时网格，水面和子物体 WaterArcs 共用。材质供所有水池复用。
+        void OnDestroy()
+        {
+            var owned = mesh;
+            mesh = null;
+            if (owned) Object.Destroy(owned);
+        }
 
         public static BossPool Ellipse(Transform parent, Vector2 tile, float rx, float ry, float life, float grow, System.Random rng)
         {
@@ -487,6 +593,20 @@ namespace NeonDrift
             go.AddComponent<MeshFilter>().sharedMesh = p.mesh;
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = Sprites.MeshUnlit;
+            // 电弧复用水面网格，只覆盖放电的像素，所有水域共用同一条电纹。
+            var overlay=new GameObject("WaterArcs");
+            overlay.transform.SetParent(go.transform,false);
+            overlay.AddComponent<MeshFilter>().sharedMesh=p.mesh;
+            p.arcs=overlay.AddComponent<MeshRenderer>();
+            if (electricity==null) electricity=new Material(Resources.Load<Shader>("PumpArcs"));
+            p.arcs.sharedMaterial=electricity;
+            p.arcs.sortingOrder=-29980;
+            p.arcs.enabled=false;
+            if (name != "ChannelWater")
+            {
+                if (flood == null) flood = new Material(Resources.Load<Shader>("PumpFlood"));
+                mr.sharedMaterial=flood;
+            }
             mr.sortingOrder = name == "ChannelWater" ? -29988 : -29984;
             mr.shadowCastingMode = ShadowCastingMode.Off;
             return p;
@@ -535,10 +655,51 @@ namespace NeonDrift
 
         public bool Near(Vector2 world, float radius) => Vector2.Distance(world, Iso.W(c.x, c.y)) < radius + Mathf.Max(rx, ry) * 0.8f;
 
-        public void Live(float seconds, bool hurtsBoss)
+        // 玩家刚离水时，插值显示位置和物理位置可能相差一帧。任一脚点已到岸就放行。
+        internal static Vector2 PlayerFoot(PlayerController pl, out Vector2 physicalFoot)
+        {
+            var body = pl.GetComponent<Rigidbody2D>();
+            var offset = Vector2.up * .1f;
+            Vector2 shown = (Vector2)pl.transform.position + offset;
+            physicalFoot = body ? body.position + offset : shown;
+            return shown;
+        }
+
+        internal bool Contact(Vector2 shown, Vector2 physical) => Contains(shown) && Contains(physical);
+
+        // 同一轮通电的所有水域共用一次玩家结算。独立通电各自计时，不能借另一轮的余电延长。
+        internal sealed class Pulse { internal bool spent; }
+        readonly List<(Pulse pulse, float left)> charges = new List<(Pulse, float)>(2);
+        bool preview;
+
+        internal void Preview(bool soon)
+        {
+            if (preview == soon) return;
+            preview = soon;
+            arcs.enabled = IsLive || preview;
+        }
+
+        public void Live(float seconds, bool hurtsBoss) => Live(seconds, hurtsBoss, new Pulse());
+
+        internal void Live(float seconds, bool hurtsBoss, Pulse pulse)
         {
             liveT = Mathf.Max(liveT, seconds);
             HurtsBoss = hurtsBoss || (HurtsBoss && liveT > 0f);
+            if (seconds > 0f) charges.Add((pulse, seconds));
+        }
+
+        internal void ShockPlayer(PlayerController pl, Vector2 pf, Vector2 physicalFoot)
+        {
+            if (pl.Hp.IsDead || pl.Hp.IsInvulnerable || !Contact(pf, physicalFoot)) return;
+            foreach (var charge in charges)
+            {
+                var pulse = charge.pulse;
+                if (pulse.spent) continue;
+                // 扣甲和应急护盾吸收都会令 Damage 返回 false，也只结算一次。
+                pulse.spent = true;
+                pl.Hp.Damage(1f, Vector2.zero, DamageKind.Shock);
+                return;
+            }
         }
 
         void Update()
@@ -554,6 +715,13 @@ namespace NeonDrift
             if (liveT > 0f)
             {
                 liveT -= Time.deltaTime;
+                for (int i = charges.Count - 1; i >= 0; i--)
+                {
+                    var item = charges[i];
+                    item.left -= Time.deltaTime;
+                    if (item.left <= 0f) charges.RemoveAt(i);
+                    else charges[i] = item;
+                }
                 if (liveT <= 0f) HurtsBoss = false;
                 if (Random.value < 0.35f && shape.Length > 0)
                 {
@@ -561,12 +729,30 @@ namespace NeonDrift
                     Effects.Sparks(Vector2.Lerp(a, b, Random.value), Sprites.Hex("dffcff"), 1, 3f);
                 }
             }
-            // 水面：边上暗、中间泛一点冷光，雨打得一闪一闪；带电时整片发白
+            // 雨点涟漪：按面积算频率
+            rippleT -= Time.deltaTime * (rect ? rx * ry * 0.5f : rx * ry * 0.35f * Mathf.Clamp01(age / grow));
+            while (rippleT <= 0f)
+            {
+                rippleT += 1f;
+                Vector2 tp = rect ? new Vector2(Random.Range(r0.x + 0.3f, r1.x - 0.3f), Random.Range(r0.y + 0.6f, r1.y - 0.2f))
+                                  : c + Random.insideUnitCircle * 0.8f * new Vector2(rx, ry).magnitude * 0.6f;
+                if (rect || Contains(Iso.W(tp.x, tp.y))) BossRipple.Spawn(transform, Iso.W(tp.x, tp.y));
+            }
+            arcs.enabled = IsLive || preview;
+            if (!rect)
+            {
+
+                var state=new Color(1,1,1,.96f*fade);
+                for(int i=0;i<cols.Length;i++) cols[i]=state;
+                mesh.colors=cols;
+                return;
+            }
+            // 明渠保留独立底色和表层泥沙。
             float tt = Time.time;
             for (int i = 0; i < cols.Length; i++)
             {
                 Color col = i == 0 ? Color.Lerp(Calm, Shine, 0.5f + 0.5f * Mathf.Sin(tt * 1.3f + c.x)) : Color.Lerp(Calm, Shine, 0.25f + 0.25f * Mathf.Sin(tt * 2.1f + i * 1.7f));
-                if (liveT > 0f) col = Color.Lerp(col, Hot, 0.25f + 0.5f * Mathf.PerlinNoise(tt * 18f, i * 0.37f));
+                if (rect) col = new Color(.016f+col.r*.24f,.022f+col.g*.15f,.024f+col.b*.12f,col.a);
                 col.a *= fade;
                 cols[i] = col;
             }
@@ -609,11 +795,16 @@ namespace NeonDrift
         Health hp;
         bool running;
         float sprayT;
+        SpriteRenderer wetPump;
         public bool Broken => hp != null && hp.IsDead;
 
         public void Setup(BossArena a, string l, Vector2 tile, Vector2 center)
         {
             arena = a; label = l; front = tile;
+            // 反光跟随泵的损坏、重启，战斗结束后不残留一层重复的灯。
+            Vector2 foot = transform.position;
+            Atmosphere.Lamp(transform, foot + Vector2.up * 1.95f, Sprites.Hex("fc883a"), 6.2f, 1.6f);
+            wetPump = Glow.WetLight(transform, foot, new Color(.99f, .38f, .06f, .6f));
             toward = (center - (Vector2)transform.position).normalized;
             hp = gameObject.AddComponent<Health>();
             hp.Init(Team.Enemy, 14f);
@@ -631,6 +822,7 @@ namespace NeonDrift
                 var sr = GetComponentInChildren<SpriteRenderer>();
                 if (sr != null) sr.color = new Color(0.55f, 0.5f, 0.48f);
                 foreach (var l2 in GetComponentsInChildren<UnityEngine.Rendering.Universal.Light2D>()) l2.enabled = false;
+                if (wetPump) wetPump.enabled = false;
                 arena.PumpBroken(this);
             };
             hp.invulnerable = true;                                    // 第一阶段打不坏（还没启动）
@@ -648,6 +840,7 @@ namespace NeonDrift
         public void Restart()
         {
             var sr = GetComponentInChildren<SpriteRenderer>();
+            if (wetPump) wetPump.enabled = true;
             if (sr != null) sr.color = Color.white;
             foreach (var l2 in GetComponentsInChildren<UnityEngine.Rendering.Universal.Light2D>()) l2.enabled = true;
             Sfx.Play("item_use", 1f, transform.position);
@@ -688,15 +881,40 @@ namespace NeonDrift
         void OnEnable() => Hacker.Extra.Add(this);
         void OnDisable() => Hacker.Extra.Remove(this);
 
+        // 灯条与变电箱共用冷却时间，不再根据亮度猜测何时可以再次骇入。
+        const float Recharge = 9f;
+        const int Segments = 6;
+        SpriteRenderer[] leds;
+        SpriteRenderer wetLight;
+        Transform housing;
+        static readonly Color Ready = Sprites.Hex("88f5ff"), Charging = Sprites.Hex("f4ac52"), Off = Sprites.Hex("32434c");
+        void BuildStrip()
+        {
+            var back = Sprites.Make(transform, "Relay", Sprites.Box(39, 8), Sprites.Hex("0d161c"),
+                Iso.Order(transform.position.y) + 4, Vector2.zero);
+            housing = back.transform;
+            housing.position = HackPoint + Vector2.up * 1.52f;
+            // 装置原画有缩放，指示灯仍按场景像素对齐。
+            var size = transform.lossyScale;
+            housing.localScale = new Vector3(1f / size.x, 1f / size.y, 1f);
+            wetLight = Glow.WetLight(housing, transform.position, Color.clear);
+            leds = new SpriteRenderer[Segments];
+            for (int i = 0; i < Segments; i++)
+                leds[i] = Sprites.Make(housing, "Charge", Sprites.Box(5, 4), Ready, back.sortingOrder + 1,
+                    Vector2.right * ((i * 6 - 15f) / Sprites.PPU));
+        }
+
         public void Light(bool on)
         {
-            if (glow == null) glow = Atmosphere.Lamp(transform, HackPoint, Sprites.Hex("5ff2ff"), 3.5f, 0f);
-            glow.intensity = on ? 1.1f : 0f;
+            if (on && housing == null) BuildStrip();
+            if (housing != null) housing.gameObject.SetActive(on);
+            if (glow == null) glow = Atmosphere.Lamp(transform, HackPoint, Sprites.Hex("4fdbfb"), 6.85f, 0f);
+            glow.intensity = on ? 1.55f : 0f;
         }
 
         public void OnHacked(PlayerController p)
         {
-            cd = 9f;
+            cd = Recharge;
             arena.Overload(HackPoint, 1.5f);
             PixelFx.Play(PixelFx.Zap(7), HackPoint, 0f, Sprites.Hex("9ff4ff"), 22f);
             Effects.Sparks(HackPoint, Sprites.Hex("dffcff"), 16, 6f);
@@ -706,7 +924,17 @@ namespace NeonDrift
         void Update()
         {
             if (cd > 0f) cd -= Time.deltaTime;
-            if (glow != null && arena != null && arena.Phase2) glow.intensity = cd > 0f ? 0.25f : 0.9f + 0.3f * Mathf.Sin(Time.time * 6f);
+            if (glow == null || housing == null || !housing.gameObject.activeSelf) return;
+            if (arena == null || arena.Boss == null || !arena.Phase2) { Light(false); return; }
+            bool ready = CanHack;
+            var tint = ready ? Ready : Charging;
+            glow.color = tint;
+            tint.a = ready ? .64f : .22f;
+            wetLight.color = tint;
+            glow.intensity = ready ? 1.55f + .22f * Mathf.Sin(Time.time * 4f) : .36f;
+            int bars = Mathf.FloorToInt(Segments * (1f - Mathf.Clamp01(cd / Recharge)));
+            for (int i = 0; i < Segments; i++)
+                leds[i].color = ready ? Ready : i < bars ? Charging : Off;
         }
     }
 

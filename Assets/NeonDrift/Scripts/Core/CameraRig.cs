@@ -67,21 +67,29 @@ namespace NeonDrift
             smoothPos = transform.position;
         }
 
+        internal static void ClearImpulse()
+        {
+            if (I == null) return;
+            I.shake = 0f;
+            I.kick = Vector2.zero;
+        }
+
         public static void Shake(float amount)
         {
-            if (I != null) I.shake = Mathf.Max(I.shake, amount * GameSettings.Shake);
+            if (I != null && !Menus.Blocking && Time.timeScale > 0f) I.shake = Mathf.Max(I.shake, amount * GameSettings.ShakeGain);
         }
 
         /// <summary>镜头顺着 dir 顶一下（amount 世界单位，0.1 ≈ 3 像素），比随机抖动更有「打中了」的方向感。</summary>
         public static void Kick(Vector2 dir, float amount)
         {
-            if (I == null || dir.sqrMagnitude < 1e-4f) return;
-            var k = dir.normalized * amount * GameSettings.Shake;
+            if (I == null || Menus.Blocking || Time.timeScale <= 0f || dir.sqrMagnitude < 1e-4f) return;
+            var k = dir.normalized * amount * GameSettings.ShakeGain;
             if (k.sqrMagnitude > I.kick.sqrMagnitude) I.kick = k;
         }
 
         void LateUpdate()
         {
+            if (Menus.Blocking || Time.timeScale <= 0f || GameSettings.ShakeGain <= 0f) ClearImpulse();
             if (target == null) return;
             Vector2 goal = target.position;
             var pc = target.GetComponent<PlayerController>();

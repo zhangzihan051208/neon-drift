@@ -42,6 +42,24 @@ namespace NeonDrift
         }
 
         // ---------------------------------------------------------------- 子弹
+        /// <summary>街区来弹。支点落在热芯，暗红外缘在霓虹牌前仍有轮廓。右为弹头。</summary>
+        internal static Sprite[] StreetShot() => Cached("street_shot", () =>
+        {
+            var c = new Canvas(7, 5);
+            Color32 edge = EnemyFx.Edge, red = EnemyFx.Core;
+            Color32 hot = new Color32(255, 227, 163, 255);
+            for (int y = -2; y <= 2; y++)
+            for (int x = -2; x <= 2; x++)
+            {
+                int d = x * x + y * y;
+                if (d <= 5) c.px[(2 + y) * 7 + 4 + x] = d == 0 ? hot : d <= 2 ? red : edge;
+            }
+            // 尾端只拖两点，逆光时也能看出弹头朝向。
+            c.px[2 * 7] = new Color32(159, 28, 54, 220);
+            c.px[2 * 7 + 1] = c.px[2 * 7 + 2] = red;
+            return new[] { c.ToSprite("street_shot", new Vector2(4.5f / 7f, 0.5f)) };
+        });
+
         /// <summary>子弹的帧（大多只有 1 帧；火焰、电弧有几帧，飞行时循环）。朝右画，支点在弹头稍后。</summary>
         public static Sprite[] Bullet(string kind) => Cached("b_" + kind, () =>
         {

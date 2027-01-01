@@ -28,7 +28,20 @@ namespace NeonDrift
         protected override void AnimateArt()
         {
             if (slamAnimT > 0f) slamAnimT -= Time.deltaTime;
-            if (state == State.Windup) { art.Face(faceDir); art.Play("windup", 6f / windup, false); return; }
+            if (state == State.Windup)
+            {
+                art.Face(faceDir);
+                if (GameRoot.I && GameRoot.I.RoomIndex == 3)
+                {
+                    // 短路先缩肩，随即回到红圈指示的蓄力阶段。也覆盖普通命中造成的短暂停顿。
+                    if (Paralyzed && stun > 0f && hurtT > 0f)
+                        art.Play("hurt", 16f, false);
+                    else
+                        art.SamplePose("windup", windup - t, 6f / windup);
+                }
+                else art.Play("windup", 6f / windup, false);
+                return;
+            }
             if (slamAnimT > 0f) { art.Face(faceDir); art.Play("attack", 15f, false); return; }        // 砸下去 0.4 秒
             if (state == State.Recover) { art.Face(faceDir); art.Play("recover", 4f / Mathf.Max(0.2f, recover - 0.4f), false); return; }   // 剩下的时间喘气、把扳手拔起来
             if (hurtT > 0f) { art.Play("hurt", 16f, false); return; }

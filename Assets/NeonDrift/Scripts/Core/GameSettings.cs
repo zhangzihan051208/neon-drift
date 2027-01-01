@@ -8,6 +8,9 @@ namespace NeonDrift
         public static string Language = "en";
         public static float Master = 1f, Weapons = 1f, Effects = 1f, Ambience = 1f, MusicVol = 1f;   // 0–1
         public static float Shake = 1f;                                                 // 屏幕震动强度 0–1
+        // 与 Menus 的整数百分比一致。仅输出归零，不改滑条和存档里的原始浮点值。
+        internal static float ShakeGain => Mathf.RoundToInt(Shake * 100f) <= 0 ? 0f : Mathf.Clamp01(Shake);
+        static float appliedGain = 1f;
         public static bool Fullscreen = true, VSync = true;
 
         public static void Load()
@@ -44,6 +47,14 @@ namespace NeonDrift
         /// <summary>把设置用到游戏上。display：要不要动窗口模式（编辑器里不动）。</summary>
         public static void Apply(bool display = true)
         {
+            // 滑条可在 OnGUI 里连改，调低时立即丢弃上一档的脉冲，调回也不重放。
+            float gain = ShakeGain;
+            if (gain < appliedGain)
+            {
+                CameraRig.ClearImpulse();
+                HitFeel.StopRumble();
+            }
+            appliedGain = gain;
             if (Loc.Lang != Language) Loc.SetLang(Language);
             Sfx.UserMaster = Master; Sfx.UserWeapons = Weapons; Sfx.UserEffects = Effects; Sfx.SetAmbience(Ambience); Music.UserMusic = MusicVol;
             QualitySettings.vSyncCount = VSync ? 1 : 0;

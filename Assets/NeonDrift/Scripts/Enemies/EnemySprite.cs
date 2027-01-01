@@ -15,7 +15,7 @@ namespace NeonDrift
     {
         public static readonly string[] Dirs = { "e", "ne", "n", "nw", "w", "sw", "s", "se" };    // 角度 0°、45°……逆时针
 
-        class Anim { public Sprite[][] frames = new Sprite[8][]; }
+        class Anim { public bool gold; public Sprite[][] frames = new Sprite[8][]; }
         class Set { public Dictionary<string, Anim> anims = new Dictionary<string, Anim>(); }
         static readonly Dictionary<string, Set> cache = new Dictionary<string, Set>();
         static Material tintMat;
@@ -58,7 +58,31 @@ namespace NeonDrift
             return es;
         }
 
+        // 与 BossEnemy.ArtId 和 ArtScale 一致。其他比例仍走各自的原图集加载流程。
+        const string PumpId = "boss";
+        const float PumpScale = 2f;
+
+        internal static BossPngBuffer PrefetchBoss()
+        {
+            if (cache.ContainsKey(PumpId + "@" + PumpScale)) return null;
+            return BossPngBuffer.Begin(Path.Combine(Application.streamingAssetsPath, "Enemies", PumpId));
+        }
+
+        internal static byte[] ReadStrip(string path)
+        {
+            var root = GameRoot.I;
+            var bytes = root ? root.BossPngs?.Take(path) : null;
+            return bytes ?? File.ReadAllBytes(path);
+        }
+
         static Set Load(string id, float scale)
+        {
+            var root = id == PumpId && scale == PumpScale ? GameRoot.I : null;
+            try { return LoadSet(id, scale, root ? root.BossPngs : null); }
+            finally { if (root) root.DropBossPngs(); }
+        }
+
+        static Set LoadSet(string id, float scale, BossPngBuffer prepared)
         {
             string key = id + "@" + scale;
             if (cache.TryGetValue(key, out var hit) && hit != null) return hit;
@@ -77,10 +101,26 @@ namespace NeonDrift
                 string an = name.Substring(0, us), d = name.Substring(us + 1);
                 int di = System.Array.IndexOf(Dirs, d);
                 if (di < 0) continue;
-                var tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
-                if (!ImageConversion.LoadImage(tex, File.ReadAllBytes(png))) continue;
+                var tex = prepared?.PeekTexture(png);
+                bool reused = tex != null;
+                if (!reused)
+                {
+                    tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                    bool loaded = false;
+                    try
+                    {
+                        if (!ImageConversion.LoadImage(tex, ReadStrip(png))) continue;
+                        loaded = true;
+                    }
+                    finally { if (!loaded) Object.Destroy(tex); }
+                }
                 tex.filterMode = FilterMode.Point;
                 tex.wrapMode = TextureWrapMode.Clamp;
+                bool gold = (an == "windup" && (id == "brute" || id == "stabber" || id == "scavenger"))
+                    || (an == "aim" && id == "gunner")
+                    || (id == "boss" && an.EndsWith("_windup", System.StringComparison.Ordinal));
+                if (gold || (an != "death" && (id == "scavenger" || id == "stabber" || id == "gunner" || id == "brute")))
+                    StreetRim(tex, cell, gold: gold);
                 float px = PivotX(meta, an, d);
                 var pivot = new Vector2(px, (cell - 1 - feet) / (float)cell);
                 int n = tex.width / cell;
@@ -88,10 +128,74 @@ namespace NeonDrift
                 for (int i = 0; i < n; i++) frames[i] = Sprite.Create(tex, new Rect(i * cell, 0, cell, cell), pivot, ppu, 0, SpriteMeshType.FullRect);
                 if (!s.anims.TryGetValue(an, out var a)) s.anims[an] = a = new Anim();
                 a.frames[di] = frames;
+                a.gold = gold;
+                if (reused && n > 0) prepared.MarkUsed(png);
             }
             if (!s.anims.ContainsKey("idle")) { Debug.LogWarning($"[敌人美术] {id} 缺少 idle"); return null; }
             cache[key] = s;
+            prepared?.Commit();
             return s;
+        }
+
+        /// <summary>街灯擦亮朝上和朝左的内沿。第三行给肩头和兜帽留半色，缩小时仍有轮廓。</summary>
+        internal static void StreetRim(Texture2D tex, int cell, Color32[] pixels = null, bool gold = false)
+        {
+            int w = tex.width, h = tex.height;
+            if (cell < 3 || w % cell != 0 || h < 3) return;
+            // 通常直接写已解码的图。炮台复用它算支点的数组，其他像素格式由 Unity 转成 RGBA。
+            if (pixels == null && tex.format != TextureFormat.RGBA32) pixels = tex.GetPixels32();
+            var raw = pixels == null ? tex.GetPixelData<Color32>(0) : default;
+            int Alpha(int i) => pixels == null ? raw[i].a : pixels[i].a;
+            bool changed = false;
+            for (int y = 1; y < h; y++)
+            for (int start = y * w; start < (y + 1) * w; start += cell)
+            {
+                int end = start + cell;
+                for (int i = start; i < end; i++)
+                {
+                    Color32 c = pixels == null ? raw[i] : pixels[i];
+                    if (c.a < 160) continue;
+                    // 后面须有实色支撑，避开孤立火星。查邻点只读 alpha，横向绝不串到相邻帧。
+                    int k = 0;
+                    if (y + 1 < h && Alpha(i - w) >= 128)
+                    {
+                        if (Alpha(i + w) < 48) k = 232;
+                        else if (y + 2 < h && Alpha(i + w * 2) < 48) k = 169;
+                        else if (y + 3 < h && Alpha(i + w * 3) < 48) k = 82;
+                    }
+                    if (i > start && i + 1 < end && Alpha(i + 1) >= 128)
+                    {
+                        if (Alpha(i - 1) < 48) k = Mathf.Max(k, 210);
+                        else if (i >= start + 2 && Alpha(i - 2) < 48) k = Mathf.Max(k, 143);
+                        else if (i >= start + 3 && Alpha(i - 3) < 48) k = Mathf.Max(k, 68);
+                    }
+                    if (gold)
+                    {
+                        // 只处理独立的蓄力图。金色随原画明度变化，暗部不铺同一层黄。
+                        int light = (54 * c.r + 183 * c.g + 19 * c.b) >> 8;
+                        int glow = Mathf.Min(255, 24 + 2 * light);
+                        c.r = (byte)((166 * c.r + 90 * glow + 128) >> 8);
+                        c.g = (byte)((166 * c.g + 70 * glow + 128) >> 8);
+                        c.b = (byte)((166 * c.b + 16 * glow + 128) >> 8);
+                        // 向光面最亮。背光面只加一道更细的反光，避免整圈同粗。
+                        if (i > start && i + 1 < end && Alpha(i - 1) >= 128 && Alpha(i + 1) < 48)
+                            k = Mathf.Max(k, 184);
+                        if (y + 1 < h && Alpha(i + w) >= 128 && Alpha(i - w) < 48)
+                            k = Mathf.Max(k, 135);
+                        if (k > 0) k = Mathf.Min(255, k + 32);
+                    }
+                    else if (k == 0) continue;
+                    // 亮边不压低原有高光，闪白和倒戈仍在着色器内处理。
+                    c.r += (byte)(Mathf.Max(0, 255 - c.r) * k >> 8);
+                    c.g += (byte)(Mathf.Max(0, (gold ? 215 : 191) - c.g) * k >> 8);
+                    c.b += (byte)(Mathf.Max(0, (gold ? 91 : 130) - c.b) * k >> 8);
+                    if (pixels == null) raw[i] = c; else pixels[i] = c;
+                    changed = true;
+                }
+            }
+            if (!changed) return;
+            if (pixels != null) tex.SetPixels32(pixels);
+            tex.Apply(false);
         }
 
         // meta.json 很小，手动取数，不引入 JSON 库
@@ -156,7 +260,22 @@ namespace NeonDrift
         {
             if (!set.anims.ContainsKey(an)) an = "idle";
             if (an != anim || restart) t = 0f;
-            anim = an; fps = framesPerSecond; loop = looping;
+            anim = an; fps = framesPerSecond; loop = looping; hold = false;
+        }
+
+        // 指定非循环动作的入点，不改其他动作的起拍或取帧速度。
+        internal void PlayFrom(string clip, int firstFrame, float rate)
+        {
+            Play(clip, rate, false, true);
+            if (anim == clip && rate > 0f) t = Mathf.Clamp(firstFrame, 0, Count(clip) - 1) / rate;
+        }
+
+        // 由招式的物理计时驱动当前姿态，白闪和预警色仍由 LateUpdate 更新。
+        internal void SamplePose(string clip, float elapsed, float rate)
+        {
+            Play(clip, rate, false);
+            t = Mathf.Max(0f, elapsed);
+            hold = true;
         }
 
         float flashAmt = 0.25f;
@@ -167,7 +286,7 @@ namespace NeonDrift
         void LateUpdate()
         {
             if (set == null) return;
-            t += Time.deltaTime;
+            if (!hold) t += Time.deltaTime;
             if (flashT > 0f) flashT -= Time.deltaTime;
             Apply();
         }
@@ -178,7 +297,8 @@ namespace NeonDrift
             int i = Mathf.FloorToInt(t * fps);
             i = loop ? i % f.Length : Mathf.Min(i, f.Length - 1);
             sr.sprite = f[i];
-            Color fc = new Color(1f, 0.82f, 0.25f, warnAmt);
+            bool cue = warnAmt > 0f && set.anims.TryGetValue(anim, out var clip) && clip.gold;
+            Color fc = new Color(1f, 0.82f, 0.25f, cue ? 0f : warnAmt);
             if (flashT > 0f) fc = new Color(flashCol.r, flashCol.g, flashCol.b, Mathf.Max(warnAmt, flashAmt * flashT / Mathf.Max(0.001f, flashDur)));
             sr.GetPropertyBlock(mpb);
             mpb.SetColor(FlashId, fc);
@@ -214,6 +334,148 @@ namespace NeonDrift
                 if (sr != null) { var c = sr.color; c.a = a; sr.color = c; }
                 if (a <= 0f) Destroy(gameObject);
             }
+        }
+    }
+
+    // 后台只读 PNG 字节。DecodeFrame、LoadSet 和 Cancel 在主线程中创建、接管或释放纹理。
+    internal sealed class BossPngBuffer
+    {
+        const int Capacity = 8 * 1024 * 1024;
+        readonly string dir;
+        readonly Dictionary<string, byte[]> ready = new Dictionary<string, byte[]>(128, System.StringComparer.Ordinal);
+        readonly Queue<string> waiting = new Queue<string>(128);
+        // 以下两个容器只归主线程使用，不在文件读取锁里调用 Unity。
+        readonly Dictionary<string, Texture2D> decoded = new Dictionary<string, Texture2D>(128, System.StringComparer.Ordinal);
+        readonly List<string> used = new List<string>(128);
+        volatile bool cancelled;
+
+        BossPngBuffer(string dir) { this.dir = dir; }
+
+        internal static BossPngBuffer Begin(string dir)
+        {
+            try
+            {
+                var job = new BossPngBuffer(dir);
+                var worker = new System.Threading.Thread(job.Fill)
+                {
+                    IsBackground = true,
+                    Priority = System.Threading.ThreadPriority.Lowest
+                };
+                worker.Start();
+                return job;
+            }
+            catch (System.Exception) { return null; } // 不支持线程或启动失败时沿用同步读取。
+        }
+
+        void Fill()
+        {
+            try
+            {
+                int remaining = Capacity, count = 0;
+                foreach (string path in Directory.EnumerateFiles(dir, "*.png"))
+                {
+                    if (cancelled || remaining == 0 || count >= 128) return;
+                    byte[] data;
+                    try { data = ReadBounded(path, remaining); }
+                    catch (IOException) { continue; }
+                    catch (System.UnauthorizedAccessException) { continue; }
+                    if (data == null) continue;
+                    lock (ready)
+                    {
+                        if (cancelled) return;
+                        ready[path] = data;
+                        waiting.Enqueue(path);
+                    }
+                    remaining -= data.Length;
+                    count++;
+                }
+            }
+            catch (System.Exception) { } // 预读失败不影响主线程按原清单读取未命中的文件。
+        }
+
+        byte[] ReadBounded(string path, int remaining)
+        {
+            using (var file = File.OpenRead(path))
+            {
+                long n = file.Length;
+                if (n <= 0 || n > remaining || cancelled) return null;
+                var data = new byte[(int)n];
+                int offset = 0;
+                while (offset < data.Length)
+                {
+                    if (cancelled) return null;
+                    int read = file.Read(data, offset, data.Length - offset);
+                    if (read == 0) return null;
+                    offset += read;
+                }
+                return data;
+            }
+        }
+
+        // 锁只保护字典。未完成的文件直接回落，主线程不等磁盘或工作线程。
+        internal byte[] Take(string path)
+        {
+            lock (ready)
+            {
+                if (!ready.TryGetValue(path, out var bytes)) return null;
+                ready.Remove(path);
+                return bytes;
+            }
+        }
+
+        internal void DecodeFrame(int limit)
+        {
+            for (int i = 0; i < limit; i++)
+            {
+                string path;
+                byte[] data;
+                lock (ready)
+                {
+                    if (cancelled || waiting.Count == 0) return;
+                    path = waiting.Dequeue();
+                    if (!ready.TryGetValue(path, out data)) continue;
+                    ready.Remove(path);
+                }
+
+                Texture2D tex = null;
+                try
+                {
+                    tex = new Texture2D(2, 2, TextureFormat.RGBA32, false);
+                    if (!ImageConversion.LoadImage(tex, data)) continue;
+                    decoded.Add(path, tex);
+                    tex = null;
+                }
+                catch (System.Exception ex)
+                {
+                    Debug.LogWarning($"[敌人美术] 预解码失败，进房重新读取 {path}：{ex.Message}");
+                }
+                finally { if (tex) Object.Destroy(tex); }
+            }
+        }
+
+        internal Texture2D PeekTexture(string path) =>
+            decoded.TryGetValue(path, out var tex) ? tex : null;
+
+        internal void MarkUsed(string path) => used.Add(path);
+
+        // 真正发布完整图集后才转移所有权。中断、缺 idle 或清单变化时未接管的纹理仍由 Cancel 释放。
+        internal void Commit()
+        {
+            foreach (var path in used) decoded.Remove(path);
+            used.Clear();
+        }
+
+        internal void Cancel()
+        {
+            cancelled = true;
+            lock (ready)
+            {
+                ready.Clear();
+                waiting.Clear();
+            }
+            foreach (var tex in decoded.Values) if (tex) Object.Destroy(tex);
+            decoded.Clear();
+            used.Clear();
         }
     }
 }
