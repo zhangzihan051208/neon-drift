@@ -660,6 +660,7 @@ namespace NeonDrift
         {
             public int frame;
             public Vector2 current, previous;  // 中心 x 和横向半径。第一次更新前的默认半径 0 不可用于改落点。
+            // A marker moved this frame has not been drawn yet. Use its last visible center and radius.
             public Vector2 Visible => frame < Time.frameCount ? current : previous;
         }
 

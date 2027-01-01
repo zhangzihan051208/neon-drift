@@ -4,7 +4,8 @@ namespace NeonDrift
 {
     /// <summary>
     /// 穿刺手（突刺型近战）：比拾荒刀手快、血薄。靠近到 3.6 格内，地上先亮出一条红色刺击线（预警 0.45 秒），
-    /// 然后沿这条线猛地刺出约 3.6 格，线上的人都会被刺中。看到红线往侧面走或者闪移穿过去就能躲。
+    /// 方向在突刺前最后 0.15 秒锁定，沿线前冲约 3.6 格。距目标不足 1 格时尝试一次近战命中。
+    /// The cue stops tracking 0.15 s before the lunge. The locked heading guides one close-range hit attempt.
     /// </summary>
     /// 外观：StreamingAssets/Enemies/stabber/（idle、walk、windup 收矛 = 预警、attack 突刺、hurt、death）。
     public class StabberEnemy : Enemy
@@ -41,7 +42,7 @@ namespace NeonDrift
             pivot.localPosition = new Vector2(0f, 0.2f);
             line.transform.SetParent(pivot, false);
             line.transform.localPosition = new Vector2(0.5f, 0f);
-            // 第三间样段。1 像素方块先换算成一格，只放大线条本身，避免把中点也推远。
+            // 第三间将 1 像素方块先换算成一格，只放大线条本身，避免把中点也推远。
             fullLengthCue = GameRoot.I && GameRoot.I.RoomIndex == 3;
             if (fullLengthCue) line.transform.localScale = new Vector3(Sprites.PPU, Sprites.PPU, 1f);
         }

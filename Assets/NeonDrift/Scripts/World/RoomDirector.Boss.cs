@@ -241,7 +241,7 @@ namespace NeonDrift
             if (barShow < 1f && fighting && Boss != null) barShow = Mathf.Min(1f, barShow + Time.deltaTime * 2f);
             var pl = GameRoot.I != null ? GameRoot.I.Player : null;
             if (pl == null || over) return;
-            // 带电的积水：零站在里面掉血（闪移中不算），Boss 被变电箱电到时站在里面就晕
+            // 带电的积水：闪移中不结算。玩家的显示脚点和物理脚点都在水中才尝试伤害，变压器过载还能击晕水中的 Boss。
             Vector2 pf = BossPool.PlayerFoot(pl, out var physicalFoot);
             foreach (var p in pools)
             {
@@ -688,6 +688,7 @@ namespace NeonDrift
             if (seconds > 0f) charges.Add((pulse, seconds));
         }
 
+        // Overlapping pools share one pulse per discharge. Armor and shields also consume that hit.
         internal void ShockPlayer(PlayerController pl, Vector2 pf, Vector2 physicalFoot)
         {
             if (pl.Hp.IsDead || pl.Hp.IsInvulnerable || !Contact(pf, physicalFoot)) return;
