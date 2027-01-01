@@ -1,23 +1,21 @@
-# NEON DRIFT 霓虹漂流
+# NEON DRIFT
 
-Unity 2D 像素风、俯视角动作肉鸽 RPG：一个被备份了 47 次的雇佣兵，每次死亡都在地下诊所重启，一路杀穿九层城，夺回自己的记忆。
+Fight through four rain-soaked streets. When the Drain King floods his station, turn the water against him.
 
-- 结构参考《哈迪斯》（据点 → 闯关 → 死亡 → 据点）
-- 操作与构筑参考《元气骑士》（四朝向移动，双武器切换）
-- 美术：高清像素 + 体积光，雨夜霓虹的美式赛博朋克
+[Download the Windows x64 demo · 1.0.3](https://zhangzihan051208.github.io/#neon) · [中文](README.zh.md) · [Credits](CREDITS.md)
 
-## 文档
+<p><img src="images/portfolio/street.png" alt="A dash through a rainy street during a fight" width="49%"> <img src="images/portfolio/station.png" alt="The Drain King at Pump Station No. 4" width="49%"></p>
 
-- [世界观与设定](NEON-DRIFT-世界观与设定.md)：世界观、剧情主线、势力角色、区域、玩法设计（武器 / 装甲 / 义体 / AI 协议）、美术方向
-- [剧情与人物](NEON-DRIFT-剧情与人物.md)：主题（数字永生、AI 与人）、主角与 NPC 的人生和关系线、对白样例、结局
-- [美术 · 主角「零」](美术/角色-零.md)：角色设定图、精灵规格、设计要点
-- [第一关：积水区](关卡/01-积水区.md)：路线、环境元素、教学流程、敌人、房间模板、Boss 战、美术与音频
-- [武器技能](NEON-DRIFT-武器技能.md)：45 把武器各自的技能（C 放手上那把的）、冷却、效果
-- [音乐设计](NEON-DRIFT-音乐设计.md)：各区域曲目、零的主题、探索 / 战斗分层、混音规则
-- [代码地图](Assets/NeonDrift/Scripts/README.md)：脚本放在哪、怎么拆、几条约定
+- **Read the attack.** The spear locks its aim 0.15 seconds before impact. Dodge when the line stops turning.
+- **Choose a protocol.** Choose an upgrade on a neon stage, a foundry console or a vault door.
+- **Turn the tide.** In phase two, draw the Drain King into the water and hack a transformer with **F**.
 
-## 协作
+**My role** · I designed the encounters, directed the art and set the playtest criteria. AI agents wrote most of the code under my direction. One visual test checked whether the gold warning still let players see the hammer rising.
 
-1. 改东西前先 `git pull`。
-2. 新开分支修改，完成后提 Pull Request。
-3. 提交说明用中文写清楚改了哪里。
+**Run locally** · Run `git lfs pull`. Open the project in Unity 6000.6.7f1, load [SampleScene](Assets/Scenes/SampleScene.unity) and press Play. Rooms load at runtime. The Windows build uses Unity 6000.6.9f1.
+
+**Code** · [StabberEnemy.cs](Assets/NeonDrift/Scripts/Enemies/StabberEnemy.cs) locks the lunge direction just before impact. [RoomDirector.cs](Assets/NeonDrift/Scripts/World/RoomDirector.cs) adjusts spawn markers when the player moves through them. [RoomDirector.Boss.cs](Assets/NeonDrift/Scripts/World/RoomDirector.Boss.cs) connects the flood, transformers and warning arcs.
+
+Working student, game development · From May 2027 · 15 hours per week, more in August and September · [Portfolio](https://zhangzihan051208.github.io/)
+
+© Zihan Zhang. All rights reserved. Third-party materials retain their own terms.
