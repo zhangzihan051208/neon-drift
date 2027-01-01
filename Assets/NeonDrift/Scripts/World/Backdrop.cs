@@ -5,7 +5,7 @@ using UnityEngine;
 namespace NeonDrift
 {
     /// <summary>
-    /// 平台外面的背景（替换掉原来的纯黑）。按 images/关卡01/概念图_积水区_基准.png 和 关卡/01-积水区.md「场景基准」做。
+    /// 平台外面的背景（替换掉原来的纯黑）。按 images/关卡01/概念图_积水区_基准.png 和 docs/关卡/01-积水区.md「场景基准」做。
     /// 图由 Tools/backdrop_gen.py 生成，放在 StreamingAssets/Backdrop/：
     ///   &lt;主题&gt;/far.png + meta.json   天空、雾带、三排楼群、远处巨塔、水上中景、带倒影的水面；会闪的灯、全息投影、蒸汽出口的位置
     ///   pillar_a/b.png + pillars.json   两种混凝土巨柱（所有主题共用）和柱子上警示灯的位置
