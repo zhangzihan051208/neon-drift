@@ -2,7 +2,7 @@
 
 零是一个被备份了 47 次的雇佣兵。试玩版从雨夜的积水区开始，穿过四间街区，最后在 4 号泵站挑战排水王。
 
-[下载 Windows x64 试玩版 1.0.3](https://zhangzihan051208.github.io/#neon) · [English](README.md) · [制作与素材记录](CREDITS.md)
+[下载 Windows x64 试玩版 1.0.3](https://zhangzihan051208.github.io/#neon) · [看实机视频 · 0:38](https://zhangzihan051208.github.io/media/neon-drift-1.0.3.mp4) · [English](README.md) · [制作与素材记录](CREDITS.md)
 
 <p><img src="images/portfolio/street.png" alt="零在雨夜的街区突进" width="49%"> <img src="images/portfolio/station.png" alt="4 号泵站与排水王" width="49%"></p>
 

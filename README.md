@@ -2,7 +2,7 @@
 
 Fight through four rain-soaked streets. When the Drain King floods his station, turn the water against him.
 
-[Download the Windows x64 demo · 1.0.3](https://zhangzihan051208.github.io/#neon) · [中文](README.zh.md) · [Credits](CREDITS.md) · [Design notes](README.zh.md#文档)
+[Download the Windows x64 demo · 1.0.3](https://zhangzihan051208.github.io/#neon) · [Watch gameplay · 0:38](https://zhangzihan051208.github.io/media/neon-drift-1.0.3.mp4) · [中文](README.zh.md) · [Credits](CREDITS.md) · [Design notes](README.zh.md#文档)
 
 <img src="images/portfolio/combat.gif" alt="Dashing through a crossfire in the fourth room of the Flooded District" width="100%">
 
